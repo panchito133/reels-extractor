@@ -133,10 +133,10 @@ DEFAULT_CATEGORIES = {
         "unreal engine^4", "unity engine^4", "unity3d^4", "unity^3", "lua^4", "blender*^2", "game design*^3", "vibe coding", "vibecod*", "claudecode", "aicoding", "software", "saas", "mcp", "midjourney",
         "automatiz*", "github"],
     "IA y negocio": [
-        "founder*", "fundador*", "startup*", "monetiz*^3", "make money^3", "side hustle^3", "sidehustle^3",
+        "founder*^5", "founder skill^6", "businessidea^4", "idea de negocio^4", "ideas de negocio^4", "idea validation^4", "validar tu idea^4", "sales^3", "fundador*^5", "startup*^4", "solopreneur*^4", "empresa en solitario^4", "one person company^4", "marketing digital^2", "anuncios de meta^4", "meta ads^4", "contenido para redes^2", "content creator*^2", "ventas^4", "sales^3", "sales team^4", "equipo de ventas^4", "seo^4", "marketing^4", "copywriting^4", "outbound^4", "negocio*^3", "business^2", "ads^3", "growth^2", "ceo^2", "monetiz*^1", "make money^3", "side hustle^3", "sidehustle^3",
         "ganar dinero^3", "ingresos^2", "income^2", "revenue^2", "mrr^3", "pitch*^3", "cliente*^2", "client*^2",
         "ugc^3", "faceless^3", "idea de negocio^3", "business idea*^3", "marketing^2", "seo^2",
-        "anuncios^2", "outbound^3", "cold email^3", "lead*^2", "ventas^2", "sales^2", "ecommerce^2",
+        "anuncios^2", "outbound^3", "cold email^3", "lead*^2", "ecommerce^2",
         "dropshipping^3", "agency^2", "agencia^2", "producto digital^3", "digital product*^3", "app store^2",
         "product hunt^3", "lanzar tu app^3", "hormozi^3", "steam page*^3", "wishlist*^3",
         "marketing de juegos^4", "game marketing^4", "publisher*^3", "kickstarter^3", "crowdfunding^3",
