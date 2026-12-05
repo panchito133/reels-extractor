@@ -149,6 +149,14 @@ def update_tool(con, key, body):
         con.execute("UPDATE herramientas SET status=? WHERE key=?", (st, key))
     if "note" in body:
         con.execute("UPDATE herramientas SET note=? WHERE key=?", (str(body["note"])[:500], key))
+    if "category" in body:
+        if body["category"] and body["category"] not in set(reels.load_categories()) | {reels.OTHER}:
+            raise BadRequest("categoria invalida")
+        con.execute("UPDATE herramientas SET category_manual=? WHERE key=?", (body["category"], key))
+    if "project" in body:
+        if body["project"] and body["project"] not in reels.PROJECTS:
+            raise BadRequest("proyecto invalido")
+        con.execute("UPDATE herramientas SET project_manual=? WHERE key=?", (body["project"], key))
     con.commit()
     h = con.execute("SELECT * FROM herramientas WHERE key=?", (key,)).fetchone()
     return {"key": key, "status": h["status"], "note": h["note"]}
@@ -164,7 +172,7 @@ BASE_TOOLS = {reels.tool_key(n) for n in (
 def skills(con):
     """Cada herramienta UNA vez, en la categoria donde mas se menciona, con los reels de donde salio."""
     tools = {}
-    q = ("SELECT r.code, r.url, r.uploader, r.category, f.what, f.tools FROM fichas f JOIN reels r ON r.code=f.code "
+    q = ("SELECT r.code, r.url, r.uploader, r.category, f.what, f.tools, f.project FROM fichas f JOIN reels r ON r.code=f.code "
          "WHERE f.tools!='' ORDER BY r.saved_at DESC")
     for r in con.execute(q):
         seen = set()
@@ -176,15 +184,25 @@ def skills(con):
             seen.add(k)
             t = tools.setdefault(k, {"name": name, "reels": []})
             t["reels"].append({"code": r["code"], "url": r["url"], "uploader": r["uploader"] or "",
-                               "category": r["category"] or "Otros", "what": (r["what"] or "")[:160]})
+                               "category": r["category"] or "Otros", "project": r["project"] or "",
+                               "what": (r["what"] or "")[:160]})
     out = []
     for k, t in tools.items():
-        h = con.execute("SELECT name, url, info, status, note FROM herramientas WHERE key=?", (k,)).fetchone()
-        cats = collections.Counter(x["category"] for x in t["reels"])
-        out.append({"key": k, "name": (h["name"] if h and h["name"] else t["name"]),
-                    "url": h["url"] if h else "", "info": h["info"] if h else "",
+        h = con.execute("SELECT name, url, info, status, note, category_manual, project_manual FROM herramientas WHERE key=?", (k,)).fetchone()
+        name = h["name"] if h and h["name"] else t["name"]
+        info = h["info"] if h else ""
+        text = f"{name} {info}"
+        # categoria y proyecto PROPIOS de la herramienta (por su nombre e info); si no dicen nada, los de sus reels
+        cat = (h["category_manual"] if h else "") or reels.classify(caption=text)
+        if cat == reels.OTHER:
+            cat = collections.Counter(x["category"] for x in t["reels"]).most_common(1)[0][0]
+        proj = (h["project_manual"] if h else "") or reels.project_for(text, cat)
+        if not proj:
+            votes = collections.Counter(x["project"] for x in t["reels"] if x["project"])
+            proj = votes.most_common(1)[0][0] if votes else ""
+        out.append({"key": k, "name": name, "url": h["url"] if h else "", "info": info,
                     "status": h["status"] if h else "", "note": h["note"] if h else "",
-                    "category": cats.most_common(1)[0][0], "base": k in BASE_TOOLS,
+                    "category": cat, "project": proj, "base": k in BASE_TOOLS,
                     "count": len(t["reels"]), "reels": t["reels"]})
     return {"tools": out}
 
@@ -233,6 +251,7 @@ def meta(con):
         "useful": con.execute("SELECT COUNT(*) FROM reels r WHERE " + USEFUL).fetchone()[0],
         "mine": con.execute("SELECT COUNT(*) FROM fichas WHERE project!='' AND action!='nada'").fetchone()[0],
         "projects": q("SELECT project, COUNT(*) FROM fichas WHERE project!='' AND action!='nada' GROUP BY 1 ORDER BY 2 DESC"),
+        "project_list": reels.PROJECTS,
         "actions": q("SELECT action, COUNT(*) FROM fichas WHERE action!='' GROUP BY 1 ORDER BY 2 DESC"),
         "favorites": con.execute("SELECT COUNT(*) FROM reels WHERE favorite=1").fetchone()[0],
         "unseen": con.execute("SELECT COUNT(*) FROM reels WHERE COALESCE(seen,0)=0").fetchone()[0],
@@ -263,6 +282,10 @@ def update_reel(con, code, body):
         tags = {re.sub(r"\s+", " ", str(t)).strip().lower()[:40] for t in body["tags"]} - {""}
         con.execute("DELETE FROM tags WHERE code=?", (code,))
         con.executemany("INSERT INTO tags (code, tag) VALUES (?,?)", [(code, t) for t in sorted(tags)])
+    if "project" in body:
+        if body["project"] and body["project"] not in reels.PROJECTS:
+            raise BadRequest("proyecto invalido")
+        con.execute("UPDATE fichas SET project=? WHERE code=?", (body["project"], code))
     if "category" in body:
         reels.reclassify(con, [code])
     fts_update(con, code)

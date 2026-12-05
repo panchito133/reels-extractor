@@ -63,6 +63,7 @@ details.fold{margin:.4rem 0}details.fold>summary{cursor:pointer;color:var(--mute
 .hint{color:var(--mute);font-size:.8rem;text-align:center;margin:1rem}
 .empty-all{text-align:center;color:var(--mute);margin:3rem 0}
 body.skillsview #origin,body.skillsview #tag,body.skillsview #action{display:none}
+.projsel{font-size:.8rem;padding:.1rem .3rem}.projsel.on{background:var(--accbg);color:var(--acc);border-color:var(--acc)}
 </style>
 </head>
 <body>
@@ -76,6 +77,7 @@ body.skillsview #origin,body.skillsview #tag,body.skillsview #action{display:non
     <select id="cat"></select>
     <select id="origin"></select>
     <select id="sort"><option value="value">Mas valiosos primero</option><option value="saved">Mas recientes</option><option value="conf">Menos seguros primero</option><option value="uploader">Por cuenta</option></select>
+    <select id="project"></select>
     <select id="tag"></select>
     <select id="action"></select>
     <select id="toolstatus"><option value="">Herramientas: todas</option><option value="sirve">✅ Me sirve</option><option value="instalado">🛠 Las instale</option><option value="no_sirve">🚫 No me sirve</option></select>
@@ -89,7 +91,7 @@ body.skillsview #origin,body.skillsview #tag,body.skillsview #action{display:non
 </main>
 <script>
 const $ = s => document.querySelector(s);
-const S = {q:'', cat:'', origin:'', sort:'value', tag:'', action:'', toolstatus:'', view:'useful', page:0, items:[], total:0, sel:-1, meta:null};
+const S = {q:'', cat:'', project:'', origin:'', sort:'value', tag:'', action:'', toolstatus:'', view:'useful', page:0, items:[], total:0, sel:-1, meta:null};
 const SIZE = 40;
 let timer = null, reqId = 0;
 
@@ -131,6 +133,7 @@ async function loadMeta() {
     ...m.collections.map(c => ['col:' + c.name, `Coleccion: ${c.name} (${c.count})`]),
     ...m.chats.map(c => ['chat:' + c.name, `Chat: ${c.name} (${c.count})`])], S.origin);
   fill($('#action'), 'Cualquier accion', m.actions.map(a => [a.name, `${ACT[a.name] || a.name} (${a.count})`]), S.action);
+  fill($('#project'), 'Todos los proyectos', m.project_list.map(n => [n, n + ' (' + ((m.projects.find(x => x.name === n) || {}).count || 0) + ')']), S.project);
   fill($('#tag'), 'Todas las etiquetas', m.tags.map(t => [t.name, `${t.name} (${t.count})`]), S.tag);
   $('#stat').textContent = `${m.manual} corregidos a mano · ` + (m.nb_ready
     ? 'el clasificador aprende de ellos' : `faltan ${Math.max(0, m.nb_min - m.manual)} para que aprenda`);
@@ -140,7 +143,7 @@ async function load(append) {
   document.body.classList.toggle('skillsview', S.view === 'skills');
   if (S.view === 'skills') return loadSkills();
   const id = ++reqId;
-  const p = new URLSearchParams({q:S.q, cat:S.cat, origin:S.origin, sort:S.sort, tag:S.tag, action:S.action, toolstatus:S.toolstatus, view:S.view, page:S.page, size:SIZE});
+  const p = new URLSearchParams({q:S.q, cat:S.cat, origin:S.origin, sort:S.sort, tag:S.tag, project:S.project, action:S.action, toolstatus:S.toolstatus, view:S.view, page:S.page, size:SIZE});
   const r = await api('/api/reels?' + p);
   if (id !== reqId) return;  // llego tarde: otra busqueda mas nueva ya esta en marcha
   S.total = r.total;
@@ -167,6 +170,11 @@ function skillCard(t) {
       el('span', {className:'sn2', textContent:(t.status ? TS[t.status][1] + ' ' : '') + t.name}),
       el('span', {className:'badge', textContent:t.count + (t.count === 1 ? ' reel' : ' reels')}),
       ...(t.url ? [el('a', {href:t.url, target:'_blank', rel:'noopener', textContent:'↗ ' + t.url.replace('https://', '')})] : [])),
+    el('div', {className:'bar', style:'margin:.3rem 0'},
+      (() => { const sel = el('select', {className:'projsel', title:'categoria de la herramienta'},
+          ...S.meta.categories.map(n => el('option', {value:n, textContent:n}))); sel.value = t.category;
+        sel.onchange = async () => { await api('/api/tool/' + t.key, {category:sel.value, name:t.name}); loadSkills(); }; return sel; })(),
+      projSelect(t.project, async v => { await api('/api/tool/' + t.key, {project:v, name:t.name}); loadSkills(); })),
     el('div', {className:'sinfo' + (t.info ? '' : ' noinfo'), textContent:t.info || 'Sin mas info todavia.'}),
     el('div', {className:'bar'}, ...Object.entries(TS).map(([st, [lbl, ic]]) =>
       el('button', {className:'tsb' + (t.status === st ? ' on ts-' + st : ''), textContent:ic + ' ' + lbl, onclick:() => set(st)}))),
@@ -174,12 +182,13 @@ function skillCard(t) {
 }
 function renderSkills() {
   const w = words();
-  let ts = (S.skills || []).filter(t => (!S.toolstatus || t.status === S.toolstatus) && (!S.cat || t.category === S.cat) &&
+  let ts = (S.skills || []).filter(t => (!S.toolstatus || t.status === S.toolstatus) && (!S.cat || t.category === S.cat) && (!S.project || t.project === S.project) &&
     w.every(x => (t.name + ' ' + t.info).toLowerCase().includes(x.toLowerCase())));
   ts.sort(S.sort === 'uploader' ? (a, b) => a.name.localeCompare(b.name) : (a, b) => b.count - a.count || a.name.localeCompare(b.name));
   const by = {};
-  ts.forEach(t => (by[t.category] = by[t.category] || []).push(t));
-  const cats = Object.keys(by).sort((a, b) => by[b].length - by[a].length);
+  ts.forEach(t => (by[t.project || 'Sin proyecto'] = by[t.project || 'Sin proyecto'] || []).push(t));
+  const order = [...S.meta.project_list, 'Sin proyecto'];
+  const cats = Object.keys(by).sort((a, b) => order.indexOf(a) - order.indexOf(b));
   const out = [];
   for (const c of cats) {
     const main = by[c].filter(t => !t.base && (t.info || t.url)), base = by[c].filter(t => t.base), none = by[c].filter(t => !t.base && !t.info && !t.url);
@@ -230,6 +239,13 @@ function showTool(pn, t, it) {
       el('button', {className:'tsb' + (t.status === st ? ' on ts-' + st : ''), textContent:ic + ' ' + lbl, onclick:() => set(st)}))));
 }
 
+function projSelect(cur, onchange) {
+  const sel = el('select', {className:'projsel' + (cur ? ' on' : ''), title:'proyecto al que pertenece'},
+    el('option', {value:'', textContent:'Sin proyecto'}), ...S.meta.project_list.map(n => el('option', {value:n, textContent:'Proyecto: ' + n})));
+  sel.value = cur || '';
+  sel.onchange = () => onchange(sel.value);
+  return sel;
+}
 function card(it, idx) {
   const c = el('div', {className:'card' + (it.seen ? ' seen' : ''), id:'c-' + it.code});
   c.onclick = () => select(idx, false);
@@ -242,7 +258,7 @@ function card(it, idx) {
     el('div', {className:'bar'},
       el('span', {className:'act a-' + f.action, textContent:ACT[f.action] || f.action}),
       el('span', {className:'mini', title:'valor 0-3', textContent:'★'.repeat(f.value) + '☆'.repeat(3 - f.value)}),
-      ...(f.project ? [el('span', {className:'badge proj', textContent:'Proyecto ' + f.project})] : []),
+      projSelect(f.project, v => save(it, {project:v})),
       ...f.tools.map(t => toolChip(t, it))),
     el('div', {className:'toolpanel', id:'tp-' + it.code}),
     el('div', {className:'what'}, ...hl(f.what)),
@@ -325,7 +341,7 @@ document.addEventListener('keydown', e => {
 });
 
 $('#q').oninput = e => { clearTimeout(timer); timer = setTimeout(() => { S.q = e.target.value; S.page = 0; S.sel = -1; S.view === 'skills' ? renderSkills() : load(false); }, 150); };
-for (const k of ['cat', 'origin', 'sort', 'tag', 'action', 'toolstatus']) $('#' + k).onchange = e => { S[k] = e.target.value; S.page = 0; refresh(); };
+for (const k of ['cat', 'origin', 'sort', 'project', 'tag', 'action', 'toolstatus']) $('#' + k).onchange = e => { S[k] = e.target.value; S.page = 0; refresh(); };
 refresh();
 </script>
 </body>

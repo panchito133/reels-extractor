@@ -32,7 +32,7 @@ DB_PATH = HERE / "reels.db"
 URL_RE = re.compile(r"https?://(?:www\.)?instagram\.com/(?:[\w.]+/)?(reels?|p|tv)/([\w-]+)", re.I)
 
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 
 
 def kind_of(url):
@@ -114,6 +114,12 @@ def db():
         con.execute("""CREATE TABLE IF NOT EXISTS herramientas (
             key TEXT PRIMARY KEY, name TEXT DEFAULT '', url TEXT DEFAULT '', info TEXT DEFAULT '',
             status TEXT DEFAULT '', note TEXT DEFAULT '', updated TEXT DEFAULT '')""")
+    if ver < 7:  # v7: categoria y proyecto de cada herramienta, con correccion manual
+        cols = [r[1] for r in con.execute("PRAGMA table_info(herramientas)")]
+        for col in ("category_manual", "project_manual"):
+            if col not in cols:
+                con.execute(f"ALTER TABLE herramientas ADD COLUMN {col} TEXT DEFAULT ''")
+        con.execute("UPDATE fichas SET project='Roblox' WHERE project='Steam'")  # el juego es uno solo
     con.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
     con.commit()
     return con
@@ -391,6 +397,7 @@ def reclassify(con, codes=None):
 def cmd_classify(args):
     con = db()
     n, nb = reclassify(con)
+    assign_projects(con)
     manual = con.execute("SELECT COUNT(*) FROM reels WHERE COALESCE(category_manual,'')!=''").fetchone()[0]
     modo = "reglas + Naive Bayes" if nb.ready else f"solo reglas (Naive Bayes se activa con {NB_MIN_LABELS} etiquetas manuales)"
     print(f"Clasificados {n} reels con {modo}. Correcciones manuales respetadas: {manual}.")
@@ -938,6 +945,67 @@ def _body(r):
 
 
 TOOL_STATUS = ("", "sirve", "instalado", "no_sirve")
+
+
+# ---------------- Proyectos del usuario (capa por encima de las categorias) ----------------
+PROJECTS = ["Estudios", "Desarrollo web", "Desarrollo software", "Roblox", "YouTube"]
+PROJECT_WORDS = {
+    "Roblox": ["roblox*^6", "robux^6", "luau^5", "gamedev*^4", "game dev*^4", "game development^4", "desarrollo de juegos^4",
+               "godot^3", "unreal*^3", "unity*^3", "blender*^6", "modelado 3d^3", "3d model*^3", "rigging^3", "rig^2", "mesh*^2",
+               "malla*^2", "animacion 3d^3", "3d animation^3", "juego*^1", "game*^1", "steam^2", "texturas^2", "assets 3d^3",
+               "gaussian splatting^3", "lua^3", "polygon*^2", "poligono*^2"],
+    "YouTube": ["youtube^3", "shorts^2", "clipping^6", "clipper*^6", "clip*^2", "reels^2", "faceless^4", "viral*^2", "video*^2", "videos cortos^3", "montage^3", "short-form^4", "shortform^4",
+                "remotion^4", "hyperframes^4", "capcut^3", "edicion de video^3", "video editing^3", "motion graphics^3", "motion design^3",
+                "subtitul*^2", "guion*^2", "script*^1", "canal*^2", "channel*^2", "storyboard*^3", "stickman^3", "sfx^2", "voiceover^2",
+                "contenido^1", "content^1", "ugc^3", "creator*^2", "creador*^2", "instagram^1", "tiktok^2"],
+    "Desarrollo web": ["web*^2", "website*^3", "pagina web^4", "frontend^4", "front-end^4", "react^3", "next.js^4", "nextjs^4", "tailwind^4",
+                       "css^3", "html^3", "vite^3", "landing*^3", "three.js^4", "threejs^4", "webgl^3", "shader*^2", "glsl^3", "ui/ux^3",
+                       "interfaz*^2", "figma^3", "scroll*^1", "svg^2", "animaciones web^4", "navegador^1", "shadcn^4", "diseno web^4", "web design^4",
+                       "seo^2", "dominio*^2", "hosting^2", "deploy*^1", "despliega*^1"],
+    "Desarrollo software": ["github^2", "repo*^2", "python^2", "typescript^2", "javascript^1", "rust^2", "api*^2", "mcp^3", "cli^2",
+                            "claude code^3", "agente*^2", "agent*^2", "skill*^1", "plugin*^1", "open source^2", "opensource^2", "codigo^2",
+                            "programa*^1", "software^2", "app*^1", "automatiz*^2", "automation^2", "base de datos^2", "database^2", "sql*^2",
+                            "docker^3", "terminal^2", "scraping^3", "scraper*^3", "crawler*^3", "llm*^2", "prompt*^1", "framework*^2", "debug*^2",
+                            "cursor^2", "vscode^2", "vs code^2", "copilot^2", "ide^1", "backend^3", "servidor*^1", "server*^1", "fastapi^3"],
+    "Estudios": ["estudi*^3", "study^3", "universidad^4", "university^4", "college^3", "tesis^4", "thesis^4", "flashcard*^3", "anki^3",
+                 "notebooklm^4", "tutor*^3", "paper*^2", "arxiv*^3", "investigacion^2", "research^2", "curso*^2", "course*^2", "aprender^2",
+                 "learn*^2", "aprende^2", "fundamentos^3", "como funciona la ia^4", "how ai works^4", "explicad*^1", "examen*^3", "exam*^3",
+                 "apuntes^3", "memoriz*^3", "active recall^4", "leer papers^3", "aprendizaje^2", "clase*^1", "lecciones^2"],
+}
+PROJECT_MIN = 3
+_PROJ_RE = None
+
+
+def project_scores(text):
+    global _PROJ_RE
+    if _PROJ_RE is None:
+        _PROJ_RE = _compile(PROJECT_WORDS)
+    t = _norm(text)
+    return {p: sum(len(rx.findall(t)) * w for rx, w in rxs) for p, rxs in _PROJ_RE.items()}
+
+
+def project_for(text, category=""):
+    """Proyecto mas probable para un texto, o '' si no hay evidencia suficiente."""
+    sc = {p: v for p, v in project_scores(text).items() if v >= PROJECT_MIN}
+    if category == "Estudios":
+        sc["Estudios"] = sc.get("Estudios", 0) + 4
+    if category == "IA y desarrollo":
+        sc["Desarrollo software"] = sc.get("Desarrollo software", 0) + 2
+    sc = {p: v for p, v in sc.items() if v >= PROJECT_MIN}
+    return max(sc, key=sc.get) if sc else ""
+
+
+def assign_projects(con):
+    """Rellena el proyecto de las fichas que no lo tienen (nunca pisa uno ya puesto). Devuelve cuantas."""
+    n = 0
+    for r in con.execute("SELECT f.code, f.what, f.use, f.tools, f.action, r.category, r.caption FROM fichas f JOIN reels r ON r.code=f.code "
+                         "WHERE f.project='' AND f.action!='nada'").fetchall():
+        p = project_for(" ".join(str(r[k] or "") for k in ("what", "use", "tools", "caption")), r["category"])
+        if p:
+            con.execute("UPDATE fichas SET project=? WHERE code=?", (p, r["code"]))
+            n += 1
+    con.commit()
+    return n
 
 
 def tool_key(name):
