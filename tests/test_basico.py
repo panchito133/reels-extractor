@@ -443,6 +443,17 @@ class TestServidor(unittest.TestCase):
         self.assertGreaterEqual(r["total"], 1000)
         self.assertLess(dt, 0.2, f"busqueda tardo {dt:.3f}s")
 
+    def test_no_se_pueden_abrir_dos_servidores_en_el_mismo_puerto(self):
+        a = self.rs.make_server(8820)
+        try:
+            b = self.rs.make_server(a.server_address[1])  # puerto ocupado -> debe elegir otro
+            try:
+                self.assertNotEqual(a.server_address[1], b.server_address[1])
+            finally:
+                b.server_close()
+        finally:
+            a.server_close()
+
     def test_http_real_seguridad_y_api(self):
         import http.client
         srv = self.rs.make_server(8800)

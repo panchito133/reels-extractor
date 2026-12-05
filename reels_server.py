@@ -5,6 +5,7 @@
 Sin dependencias. Busqueda con SQLite FTS5 (sin acentos ni mayusculas). Todo queda en tu PC.
 """
 import json
+import os
 import re
 import sys
 import threading
@@ -258,11 +259,17 @@ class Handler(BaseHTTPRequestHandler):
         self._send(404, {"error": "no existe"})
 
 
+class LocalServer(ThreadingHTTPServer):
+    # En Windows, SO_REUSEADDR deja que DOS servidores abran el mismo puerto sin error y el viejo
+    # se queda con las peticiones. Sin reuse, el puerto ocupado falla y se prueba el siguiente.
+    allow_reuse_address = os.name != "nt"
+
+
 def make_server(port=8765):
     """Crea el servidor en 127.0.0.1; si el puerto esta ocupado prueba los siguientes."""
     for p in range(port, port + 20):
         try:
-            return ThreadingHTTPServer(("127.0.0.1", p), Handler)
+            return LocalServer(("127.0.0.1", p), Handler)
         except OSError:
             continue
     raise SystemExit(f"No hay puerto libre entre {port} y {port + 19}.")
