@@ -35,8 +35,50 @@ class Base(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def importar(self):
-        reels.cmd_import(argparse.Namespace(path=str(self.export)))
+    def importar(self, **kw):
+        reels.cmd_import(argparse.Namespace(path=str(self.export), **kw))
+
+
+class TestImportChat(Base):
+    def setUp(self):
+        super().setUp()
+        d = self.export / "messages" / "inbox" / "guardados_2"
+        d.mkdir(parents=True)
+        (d / "message_1.json").write_text(json.dumps({
+            "title": "Mis Guardados", "participants": [{"name": "yo"}],
+            "messages": [{"sender_name": "yo", "timestamp_ms": 1732000000000,
+                          "content": "https://www.instagram.com/reel/DZzz000AaA/"}]}))
+
+    def codes(self):
+        return {r[0] for r in reels.db().execute("SELECT code FROM reels")}
+
+    def test_solo_un_chat(self):
+        self.importar(chat="mis guardados")
+        self.assertEqual(self.codes(), {"DZzz000AaA"})
+
+    def test_chat_ignora_guardados_reales_y_otros_chats(self):
+        self.importar(chat="Ana")
+        self.assertEqual(self.codes(), {"DXyz789AbC"})
+
+    def test_chat_mas_guardados_reales(self):
+        self.importar(chat="mis guardados", with_saved=True)
+        self.assertEqual(self.codes(), {"DZzz000AaA", "DAbc123XyZ"})
+        fuentes = {r[0]: r[1] for r in reels.db().execute("SELECT code, source FROM reels")}
+        self.assertEqual(fuentes["DAbc123XyZ"], "guardados")
+        self.assertEqual(fuentes["DZzz000AaA"], "chat")
+
+    def test_chat_inexistente_sale_con_error(self):
+        with self.assertRaises(SystemExit):
+            self.importar(chat="no existe")
+        self.assertEqual(self.codes(), set())
+
+    def test_chat_ambiguo_no_importa(self):
+        with self.assertRaises(SystemExit):
+            self.importar(chat="a")  # "Ana" y "Mis Guardados" contienen 'a'
+        self.assertEqual(self.codes(), set())
+
+    def test_list_chats(self):
+        self.assertEqual(reels.list_chats(self.export), {"Ana": 1, "Mis Guardados": 1})
 
 
 class TestImport(Base):
@@ -68,7 +110,7 @@ class TestClasificador(unittest.TestCase):
         self.assertEqual(reels.classify("#receta", "Receta rápida de pasta para la cena"), "Comida")
 
     def test_gym_es_fitness(self):
-        self.assertEqual(reels.classify("#gym", "Rutina de entrenamiento de pierna"), "Fitness")
+        self.assertEqual(reels.classify("#gym", "Rutina de entrenamiento de pierna"), "Fitness y salud")
 
     def test_sin_texto_es_otros(self):
         self.assertEqual(reels.classify(caption="hola que tal"), "Otros")
@@ -77,8 +119,9 @@ class TestClasificador(unittest.TestCase):
         # Bug C1 del plan: "como" casaba en casi todo el texto en espanol.
         self.assertEqual(reels.classify(caption="Como te dije ayer, hoy fui al parque con mi perro"), "Otros")
 
-    def test_como_hacer_es_aprendizaje(self):
-        self.assertEqual(reels.classify(caption="Tutorial: como hacer tu primera web"), "Aprendizaje")
+    def test_howto_generico_ya_no_es_una_categoria(self):
+        # "como hacer"/"how to" aparecen en cualquier tema: no deben decidir la categoria por si solos
+        self.assertEqual(reels.classify(caption="Como hacer que tu dia rinda: tutorial"), "Otros")
 
 
 class TestReport(Base):
@@ -106,3 +149,325 @@ class TestRunCmd(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+def lv_item(url, caption="", tags=(), owner=("", "")):
+    """Entrada de guardado en el formato nuevo del export (label_values)."""
+    lvs = [{"label": "URL", "value": url, "href": url}, {"label": "Caption", "value": caption}]
+    lvs.append({"title": "Hashtags", "dict": [{"dict": [{"label": "Name", "value": t}], "title": ""} for t in tags]})
+    lvs.append({"title": "Owner", "dict": [{"dict": [{"label": "Name", "value": owner[0]},
+                                                       {"label": "Username", "value": owner[1]}], "title": ""}]})
+    return lvs
+
+
+class TestFase1(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        root = Path(self.tmp.name)
+        reels.HERE = root
+        reels.DB_PATH = root / "reels.db"
+        self.export = root / "export"
+        (self.export / "saved").mkdir(parents=True)
+        d = self.export / "messages" / "inbox" / "x_1"
+        d.mkdir(parents=True)
+        reel_a, post_b = "https://www.instagram.com/reel/AAAAAAAAAAA/", "https://www.instagram.com/p/BBBBBBBBBBB/"
+        (self.export / "saved" / "saved_posts.json").write_text(json.dumps([
+            {"timestamp": 1730000000, "media": [], "label_values": lv_item(
+                reel_a, moji("receta rápida"), ["cocina", "pasta"], ("Chef Ñ", "chefn"))},
+            {"timestamp": 1730000100, "media": [], "label_values": lv_item(post_b, "foto")}]))
+        (self.export / "saved" / "saved_collections.json").write_text(json.dumps([
+            {"timestamp": 1, "media": [], "label_values": [
+                {"label": "Name", "value": "CREACIONES"},
+                {"title": "Media", "dict": [{"dict": lv_item(reel_a), "title": ""}]}]}]))
+        # el mismo reel A llega tambien por 2 chats distintos
+        for chat, folder in (("Ana", "ana_1"), ("Beto", "beto_2")):
+            dd = self.export / "messages" / "inbox" / folder
+            dd.mkdir(parents=True, exist_ok=True)
+            (dd / "message_1.json").write_text(json.dumps({
+                "title": chat, "participants": [{"name": chat}],
+                "messages": [{"sender_name": chat, "timestamp_ms": 1731000000000,
+                              "share": {"link": reel_a, "share_text": "mira", "original_content_owner": "chefn"}}]}))
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_import(self, path=None, **kw):
+        reels.cmd_import(argparse.Namespace(path=str(path or self.export), **kw))
+
+    def test_guardados_traen_caption_hashtags_y_cuenta(self):
+        self.run_import()
+        r = reels.db().execute("SELECT * FROM reels WHERE code='AAAAAAAAAAA'").fetchone()
+        self.assertEqual(r["caption"], "receta rápida")
+        self.assertEqual(r["hashtags"], "#cocina #pasta")
+        self.assertEqual(r["uploader"], "chefn")
+
+    def test_un_reel_guardado_y_en_dos_chats_conserva_todos_los_contextos(self):
+        self.run_import()
+        con = reels.db()
+        s = {(r["source"], r["collection"], r["chat"]) for r in con.execute(
+            "SELECT * FROM sightings WHERE code='AAAAAAAAAAA'")}
+        self.assertEqual(s, {("guardados", "", ""), ("guardados", "CREACIONES", ""),
+                             ("chat", "", "Ana"), ("chat", "", "Beto")})
+        self.assertEqual(con.execute("SELECT source FROM reels WHERE code='AAAAAAAAAAA'").fetchone()[0], "guardados")
+
+    def test_kind_distingue_reel_y_post(self):
+        self.run_import()
+        k = dict(reels.db().execute("SELECT code, kind FROM reels").fetchall())
+        self.assertEqual(k, {"AAAAAAAAAAA": "reel", "BBBBBBBBBBB": "p"})
+
+    def test_reimportar_no_duplica_apariciones(self):
+        self.run_import()
+        n1 = reels.db().execute("SELECT COUNT(*) FROM sightings").fetchone()[0]
+        self.run_import()
+        self.assertEqual(reels.db().execute("SELECT COUNT(*) FROM sightings").fetchone()[0], n1)
+
+    def test_reimportar_rellena_lo_que_faltaba(self):
+        con = reels.db()
+        con.execute("INSERT INTO reels (code,url,source) VALUES ('AAAAAAAAAAA','https://www.instagram.com/reel/AAAAAAAAAAA/','chat')")
+        con.commit()
+        self.run_import()
+        r = reels.db().execute("SELECT * FROM reels WHERE code='AAAAAAAAAAA'").fetchone()
+        self.assertEqual((r["caption"], r["source"]), ("receta rápida", "guardados"))
+
+    def test_zip_directo(self):
+        import zipfile
+        z = Path(self.tmp.name) / "export.zip"
+        with zipfile.ZipFile(z, "w") as zf:
+            for f in self.export.rglob("*.json"):
+                zf.write(f, f.relative_to(self.export).as_posix())
+        self.run_import(path=z)
+        self.assertEqual(reels.db().execute("SELECT COUNT(*) FROM reels").fetchone()[0], 2)
+
+    def test_carpetas_se_detectan_por_contenido_no_por_nombre(self):
+        otra = Path(self.tmp.name) / "raro"
+        (otra / "carpeta_cualquiera").mkdir(parents=True)
+        src = next((self.export / "messages" / "inbox" / "ana_1").glob("*.json"))
+        (otra / "carpeta_cualquiera" / "archivo.json").write_text(src.read_text())
+        self.run_import(path=otra)
+        self.assertEqual(reels.db().execute("SELECT COUNT(*) FROM reels").fetchone()[0], 1)
+
+    def test_html(self):
+        h = Path(self.tmp.name) / "html"
+        h.mkdir()
+        (h / "saved_posts.html").write_text('<a href="https://www.instagram.com/reel/HHHHHHHHHHH/?igsh=1">x</a>')
+        self.run_import(path=h)
+        r = reels.db().execute("SELECT code, source FROM reels").fetchall()
+        self.assertEqual([tuple(x) for x in r], [("HHHHHHHHHHH", "guardados")])
+
+    def test_cero_enlaces_avisa_y_no_crea_filas(self):
+        vacio = Path(self.tmp.name) / "vacio"
+        vacio.mkdir()
+        import io
+        from contextlib import redirect_stdout
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            self.run_import(path=vacio)
+        self.assertIn("No encontre ningun enlace", buf.getvalue())
+
+    def test_migracion_desde_base_antigua(self):
+        import sqlite3
+        con = sqlite3.connect(reels.DB_PATH)
+        con.execute("""CREATE TABLE reels (code TEXT PRIMARY KEY, url TEXT, source TEXT, chat TEXT, sender TEXT,
+            saved_at TEXT, note TEXT, uploader TEXT, caption TEXT, duration REAL, posted TEXT, likes INTEGER,
+            hashtags TEXT, transcript TEXT, status TEXT DEFAULT 'pending', error TEXT, category TEXT DEFAULT '')""")
+        con.execute("INSERT INTO reels (code,url,source,chat) VALUES ('P1','https://www.instagram.com/p/P1/','chat','Ana')")
+        con.commit(); con.close()
+        con = reels.db()
+        self.assertEqual(con.execute("PRAGMA user_version").fetchone()[0], reels.SCHEMA_VERSION)
+        self.assertEqual(con.execute("SELECT kind FROM reels").fetchone()[0], "p")
+        self.assertEqual(con.execute("SELECT chat FROM sightings").fetchone()[0], "Ana")
+
+
+class TestClasificadorNuevo(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        root = Path(self.tmp.name)
+        reels.HERE = root
+        reels.DB_PATH = root / "reels.db"
+        reels._CAT_RE = None
+
+    def tearDown(self):
+        reels._CAT_RE = None
+        self.tmp.cleanup()
+
+    def add(self, code, caption="", uploader="", hashtags="", note="", manual=""):
+        con = reels.db()
+        con.execute("INSERT INTO reels (code,url,caption,uploader,hashtags,note,category_manual) VALUES (?,?,?,?,?,?,?)",
+                    (code, f"https://www.instagram.com/reel/{code}/", caption, uploader, hashtags, note, manual))
+        con.commit()
+        return con
+
+    def test_ia_y_fe_y_ambiguas(self):
+        self.assertEqual(reels.classify(caption="This Claude skill writes your python code with AI"), "IA y programacion")
+        self.assertEqual(reels.classify("#catholic #jesus", "Pray the rosary"), "Fe y religion")
+        # palabras ambiguas que ya no cuentan: salsa, switch, auto, tips
+        self.assertEqual(reels.classify(caption="salsa switch auto tips"), "Otros")
+
+    def test_nombre_del_chat_no_cuenta(self):
+        self.assertEqual(reels.classify(chat="Gym Bros Trilogy", caption="hola"), "Otros")
+
+    def test_classify_no_pisa_la_correccion_manual(self):
+        con = self.add("MANUAL00001", caption="Receta de pasta", manual="Humor")
+        reels.reclassify(con)
+        r = con.execute("SELECT * FROM reels WHERE code='MANUAL00001'").fetchone()
+        self.assertEqual((r["category"], r["category_auto"], r["category_manual"]), ("Humor", "Comida", "Humor"))
+
+    def test_label_y_clear(self):
+        self.add("LABEL000001", caption="nada")
+        reels.cmd_label(argparse.Namespace(category="Humor", refs=["https://www.instagram.com/reel/LABEL000001/"], clear=False))
+        self.assertEqual(reels.db().execute("SELECT category FROM reels").fetchone()[0], "Humor")
+        reels.cmd_label(argparse.Namespace(category="", refs=["LABEL000001"], clear=True))
+        self.assertEqual(reels.db().execute("SELECT category FROM reels").fetchone()[0], "Otros")
+
+    def test_label_categoria_invalida(self):
+        self.add("LABEL000002")
+        with self.assertRaises(SystemExit):
+            reels.cmd_label(argparse.Namespace(category="Inventada", refs=["LABEL000002"], clear=False))
+
+    def test_naive_bayes_aprende_de_la_cuenta_y_de_las_palabras(self):
+        con = None
+        for i in range(12):  # una cuenta que publica sobre "Fe y religion" sin palabras clave
+            con = self.add(f"FE{i:09d}", caption=f"reflexion numero {i} sobre la vida", uploader="cuenta_fe", manual="Fe y religion")
+        for i in range(12):
+            con = self.add(f"HU{i:09d}", caption=f"chiste raro {i} jaja", uploader="cuenta_hu", manual="Humor")
+        self.add("NUEVO000001", caption="otra reflexion cualquiera", uploader="cuenta_fe")
+        _, nb = reels.reclassify(con)
+        self.assertTrue(nb.ready)
+        r = con.execute("SELECT * FROM reels WHERE code='NUEVO000001'").fetchone()
+        self.assertEqual(r["category_auto"], "Fe y religion")
+        self.assertGreater(r["confidence"], 0.8)
+
+    def test_sin_etiquetas_suficientes_usa_solo_reglas(self):
+        con = self.add("SOLO0000001", caption="recipe with pasta", manual="Humor")
+        _, nb = reels.reclassify(con)
+        self.assertFalse(nb.ready)
+        self.assertEqual(con.execute("SELECT category_auto FROM reels").fetchone()[0], "Comida")
+
+    def test_evaluate_exige_etiquetas(self):
+        self.add("EVAL0000001", manual="Humor")
+        with self.assertRaises(SystemExit):
+            reels.cmd_evaluate(argparse.Namespace())
+
+    def test_categorias_json_editable(self):
+        (reels.HERE / "categorias.json").write_text(json.dumps({"Plantas": ["suculenta*", "cactus"]}), encoding="utf-8")
+        reels._CAT_RE = None
+        self.assertEqual(reels.classify(caption="mi cactus y mis suculentas"), "Plantas")
+
+    def test_migracion_v2_conserva_categoria(self):
+        import sqlite3
+        con = sqlite3.connect(reels.DB_PATH)
+        con.execute("""CREATE TABLE reels (code TEXT PRIMARY KEY, url TEXT, source TEXT, chat TEXT, sender TEXT,
+            saved_at TEXT, note TEXT, uploader TEXT, caption TEXT, duration REAL, posted TEXT, likes INTEGER,
+            hashtags TEXT, transcript TEXT, status TEXT DEFAULT 'pending', error TEXT, category TEXT DEFAULT '')""")
+        con.execute("INSERT INTO reels (code,url,category) VALUES ('V1','https://www.instagram.com/reel/V1/','Comida')")
+        con.execute("PRAGMA user_version=1"); con.commit(); con.close()
+        r = reels.db().execute("SELECT category_auto, category_manual FROM reels").fetchone()
+        self.assertEqual((r[0], r[1]), ("Comida", ""))
+
+
+class TestServidor(unittest.TestCase):
+    def setUp(self):
+        import reels_server
+        self.rs = reels_server
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        root = Path(self.tmp.name)
+        reels.HERE = root
+        reels.DB_PATH = root / "reels.db"
+        reels._CAT_RE = None
+        self.con = reels.db()
+        rows = [("A0000000001", "Receta de pasta con tomate", "chef1", "#pasta #receta"),
+                ("A0000000002", "Rutina de hombros para el gym", "coach1", "#gym"),
+                ("A0000000003", "Oración por la Eucaristía", "fe1", "#catholic")]
+        for code, cap, up, tags in rows:
+            self.con.execute("INSERT INTO reels (code,url,kind,source,saved_at,caption,uploader,hashtags) VALUES (?,?,?,?,?,?,?,?)",
+                             (code, f"https://www.instagram.com/reel/{code}/", "reel", "guardados", "2026-12-01 10:00", cap, up, tags))
+            self.con.execute("INSERT INTO sightings (code,source,collection) VALUES (?,?,?)", (code, "guardados", "CREACIONES" if code.endswith("1") else ""))
+        self.con.commit()
+        reels.reclassify(self.con)
+        rs = self.rs
+        rs.fts_rebuild(self.con)
+
+    def tearDown(self):
+        self.con.close()
+        self.tmp.cleanup()
+
+    def test_busqueda_sin_acentos_ni_mayusculas_y_por_prefijo(self):
+        self.assertEqual([i["code"] for i in self.rs.search(self.con, {"q": "ORACION"})["items"]], ["A0000000003"])
+        self.assertEqual([i["code"] for i in self.rs.search(self.con, {"q": "hombr"})["items"]], ["A0000000002"])
+        self.assertEqual(self.rs.search(self.con, {"q": "zzzz"})["total"], 0)
+
+    def test_busqueda_con_comillas_y_simbolos_no_rompe(self):
+        for q in ('"', "a OR", "(*)", "NEAR(", "'; DROP TABLE reels;--", "#pasta"):
+            self.rs.search(self.con, {"q": q})
+        self.assertEqual(self.rs.search(self.con, {"q": "#pasta"})["total"], 1)
+        self.assertEqual(self.con.execute("SELECT COUNT(*) FROM reels").fetchone()[0], 3)
+
+    def test_filtros(self):
+        s = self.rs.search
+        self.assertEqual(s(self.con, {"origin": "col:CREACIONES"})["total"], 1)
+        self.assertEqual(s(self.con, {"cat": "Comida"})["total"], 1)
+        self.assertEqual(s(self.con, {"view": "fav"})["total"], 0)
+
+    def test_editar_categoria_favorito_etiquetas_nota(self):
+        it = self.rs.update_reel(self.con, "A0000000001", {"category": "Humor", "favorite": True, "seen": True,
+                                                            "tags": ["Probar  ", "regalo", "probar"], "user_note": "para el sabado"})
+        self.assertEqual((it["category"], it["manual"], it["favorite"], it["seen"]), ("Humor", True, True, True))
+        self.assertEqual(it["tags"], ["probar", "regalo"])
+        self.assertEqual(self.rs.search(self.con, {"q": "sabado"})["total"], 1)   # la nota es buscable
+        self.assertEqual(self.rs.search(self.con, {"tag": "regalo"})["total"], 1)
+        it = self.rs.update_reel(self.con, "A0000000001", {"category": ""})       # quitar correccion
+        self.assertEqual((it["category"], it["manual"]), ("Comida", False))
+
+    def test_edicion_invalida(self):
+        with self.assertRaises(self.rs.BadRequest):
+            self.rs.update_reel(self.con, "A0000000001", {"category": "Inventada"})
+        with self.assertRaises(self.rs.BadRequest):
+            self.rs.update_reel(self.con, "NOEXISTE", {"seen": True})
+
+    def test_rendimiento_1000_reels_menos_de_200ms(self):
+        import time
+        for i in range(1000):
+            c = f"S{i:010d}"
+            self.con.execute("INSERT INTO reels (code,url,kind,saved_at,caption,uploader) VALUES (?,?,?,?,?,?)",
+                             (c, f"https://www.instagram.com/reel/{c}/", "reel", "2026-01-01", f"reel numero {i} sobre pasta receta gym fitness claude", f"user{i % 50}"))
+        self.con.commit()
+        self.rs.fts_rebuild(self.con)
+        t = time.perf_counter()
+        r = self.rs.search(self.con, {"q": "pasta fitness", "size": 40})
+        dt = time.perf_counter() - t
+        self.assertGreaterEqual(r["total"], 1000)
+        self.assertLess(dt, 0.2, f"busqueda tardo {dt:.3f}s")
+
+    def test_http_real_seguridad_y_api(self):
+        import http.client
+        srv = self.rs.make_server(8800)
+        port = srv.server_address[1]
+        threading_ = __import__("threading")
+        th = threading_.Thread(target=srv.serve_forever, daemon=True)
+        th.start()
+        try:
+            def req(method, path, body=None, headers=None):
+                c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                h = dict(headers or {})
+                if body is not None:
+                    h.setdefault("Content-Type", "application/json")
+                c.request(method, path, json.dumps(body) if body is not None else None, h)
+                r = c.getresponse()
+                return r.status, r.read()
+            st, _ = req("GET", "/")
+            self.assertEqual(st, 200)
+            st, data = req("GET", "/api/reels?q=pasta")
+            self.assertEqual((st, json.loads(data)["total"]), (200, 1))
+            st, _ = req("GET", "/api/reels", headers={"Host": "evil.example.com"})
+            self.assertEqual(st, 403)                                   # DNS rebinding
+            st, _ = req("POST", "/api/reel/A0000000001", {"seen": True}, {"Origin": "https://evil.example.com"})
+            self.assertEqual(st, 403)                                   # CSRF desde otra web
+            st, _ = req("POST", "/api/reel/A0000000001", {"seen": True}, {"Content-Type": "text/plain"})
+            self.assertEqual(st, 415)
+            st, data = req("POST", "/api/reel/A0000000001", {"seen": True}, {"Origin": f"http://127.0.0.1:{port}"})
+            self.assertEqual((st, json.loads(data)["seen"]), (200, True))
+            st, _ = req("GET", "/etc/passwd")
+            self.assertEqual(st, 404)
+        finally:
+            srv.shutdown()
+            srv.server_close()

@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mis reels</title>
+<style>
+:root{--bg:#f6f6f4;--card:#fff;--ink:#1c1c1a;--mute:#6b6b66;--line:#e2e2dc;--acc:#2a5bd7;--accbg:#e8eefc;--warn:#b25e00;--warnbg:#fff1dc;--ok:#1e7a46;--sel:#2a5bd7}
+@media (prefers-color-scheme:dark){:root{--bg:#161615;--card:#201f1e;--ink:#ecebe6;--mute:#a09f98;--line:#34332f;--acc:#8fb0ff;--accbg:#263250;--warn:#ffb866;--warnbg:#3a2c18;--ok:#6fd49a;--sel:#8fb0ff}}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.45 system-ui,Segoe UI,sans-serif;background:var(--bg);color:var(--ink)}
+header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:.7rem 1rem}
+.wrap{max-width:900px;margin:0 auto}
+.top{display:flex;gap:.6rem;align-items:center}
+h1{font-size:1.05rem;margin:0;white-space:nowrap}
+#q{flex:1;padding:.55rem .75rem;font-size:1rem;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+.row{display:flex;flex-wrap:wrap;gap:.5rem;margin-top:.6rem;align-items:center}
+select,button,input[type=text]{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:7px;padding:.35rem .55rem}
+button{cursor:pointer}button:hover{border-color:var(--acc)}
+.chip{border-radius:999px;padding:.25rem .7rem;font-size:.88rem}
+.chip.on{background:var(--accbg);border-color:var(--acc);color:var(--acc);font-weight:600}
+.count{color:var(--mute);font-size:.85rem;margin-left:.25rem}
+.stat{margin-left:auto;color:var(--mute);font-size:.82rem;text-align:right}
+main{max-width:900px;margin:1rem auto;padding:0 1rem 4rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:.85rem 1rem;margin-bottom:.7rem}
+.card.sel{outline:2px solid var(--sel);outline-offset:1px}
+.card.seen{opacity:.62}
+.head{display:flex;gap:.5rem;align-items:baseline;flex-wrap:wrap}
+.who{font-weight:600}.who a{color:inherit;text-decoration:none}.who a:hover{text-decoration:underline}
+.badge{font-size:.72rem;padding:.1rem .45rem;border-radius:5px;background:var(--line);color:var(--mute)}
+.date{margin-left:auto;color:var(--mute);font-size:.82rem}
+.text{white-space:pre-wrap;margin:.5rem 0;overflow-wrap:anywhere;max-height:7.4em;overflow:hidden;position:relative;cursor:pointer}
+.text.open{max-height:none}
+.text.empty{color:var(--mute);font-style:italic;cursor:default}
+mark{background:#ffe27a;color:#111;border-radius:2px}
+.bar{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center}
+.cat{border-style:dashed}.cat.manual{border-style:solid;border-color:var(--acc);background:var(--accbg)}
+.cat.low{border-color:var(--warn);background:var(--warnbg)}
+.mini{font-size:.78rem;color:var(--mute)}
+.tag{font-size:.8rem;padding:.1rem .5rem;border-radius:999px;background:var(--accbg);color:var(--acc);cursor:pointer;border:0}
+.ap{font-size:.78rem;color:var(--mute);margin-top:.35rem}
+.ap span{margin-right:.6rem}
+.fav.on{color:#d98a00;border-color:#d98a00}.sn.on{color:var(--ok);border-color:var(--ok)}
+textarea{width:100%;margin-top:.4rem;font:inherit;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:.4rem}
+.hint{color:var(--mute);font-size:.8rem;text-align:center;margin:1rem}
+.empty-all{text-align:center;color:var(--mute);margin:3rem 0}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <div class="top">
+    <h1>Mis reels</h1>
+    <input id="q" type="search" placeholder="Buscar en descripcion, cuenta, etiquetas, chats...   ( / )" autocomplete="off">
+  </div>
+  <div class="row" id="views"></div>
+  <div class="row">
+    <select id="cat"></select>
+    <select id="origin"></select>
+    <select id="sort"><option value="saved">Mas recientes</option><option value="conf">Menos seguros primero</option><option value="uploader">Por cuenta</option></select>
+    <select id="tag"></select>
+    <div class="stat" id="stat"></div>
+  </div>
+</div></header>
+<main>
+  <div id="list"></div>
+  <div class="hint" id="more"></div>
+  <div class="hint">Atajos: j / k mover &nbsp; f favorito &nbsp; v visto &nbsp; o abrir en Instagram &nbsp; / buscar</div>
+</main>
+<script>
+const $ = s => document.querySelector(s);
+const S = {q:'', cat:'', origin:'', sort:'saved', tag:'', view:'all', page:0, items:[], total:0, sel:-1, meta:null};
+const SIZE = 40;
+let timer = null, reqId = 0;
+
+const api = async (url, body) => {
+  const r = await fetch(url, body ? {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)} : {});
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.status);
+  return j;
+};
+const el = (tag, props={}, ...kids) => {
+  const e = Object.assign(document.createElement(tag), props);
+  kids.flat().forEach(k => e.append(k));
+  return e;
+};
+const words = () => (S.q.match(/[\p{L}\p{N}]+/gu) || []).filter(w => w.length > 1);
+function hl(text) {  // texto -> nodos con <mark>, sin innerHTML (el texto viene de Instagram)
+  const w = words();
+  if (!w.length) return [document.createTextNode(text)];
+  const rx = new RegExp('(' + w.map(x => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')', 'gi');
+  return text.split(rx).map((p, i) => i % 2 ? el('mark', {textContent:p}) : document.createTextNode(p));
+}
+
+async function loadMeta() {
+  const m = S.meta = await api('/api/meta');
+  const views = [['all','Todos',m.total],['review','Por revisar',m.review],['fav','Favoritos',m.favorites],['unseen','Sin ver',m.unseen]];
+  $('#views').replaceChildren(...views.map(([v, label, n]) => {
+    const b = el('button', {className:'chip' + (S.view === v ? ' on' : '')}, label, el('span', {className:'count', textContent:n}));
+    b.onclick = () => { S.view = v; S.page = 0; refresh(); };
+    return b;
+  }));
+  const fill = (sel, first, opts, cur) => {
+    sel.replaceChildren(el('option', {value:'', textContent:first}), ...opts.map(([v, t]) => el('option', {value:v, textContent:t})));
+    sel.value = cur;
+  };
+  fill($('#cat'), 'Todas las categorias', m.category_counts.map(c => [c.name, `${c.name} (${c.count})`]), S.cat);
+  fill($('#origin'), 'Todo el origen', [
+    ...m.sources.map(s => ['src:' + s.name, `${s.name} (${s.count})`]),
+    ...m.collections.map(c => ['col:' + c.name, `Coleccion: ${c.name} (${c.count})`]),
+    ...m.chats.map(c => ['chat:' + c.name, `Chat: ${c.name} (${c.count})`])], S.origin);
+  fill($('#tag'), 'Todas las etiquetas', m.tags.map(t => [t.name, `${t.name} (${t.count})`]), S.tag);
+  $('#stat').textContent = `${m.manual} corregidos a mano · ` + (m.nb_ready
+    ? 'el clasificador aprende de ellos' : `faltan ${Math.max(0, m.nb_min - m.manual)} para que aprenda`);
+}
+
+async function load(append) {
+  const id = ++reqId;
+  const p = new URLSearchParams({q:S.q, cat:S.cat, origin:S.origin, sort:S.sort, tag:S.tag, view:S.view, page:S.page, size:SIZE});
+  const r = await api('/api/reels?' + p);
+  if (id !== reqId) return;  // llego tarde: otra busqueda mas nueva ya esta en marcha
+  S.total = r.total;
+  S.items = append ? S.items.concat(r.items) : r.items;
+  render();
+}
+const refresh = async () => { S.sel = -1; await loadMeta(); await load(false); };
+
+function render() {
+  const list = $('#list');
+  if (!S.items.length) {
+    list.replaceChildren(el('div', {className:'empty-all', textContent:'No hay reels con estos filtros.'}));
+    $('#more').replaceChildren();
+    return;
+  }
+  list.replaceChildren(...S.items.map(card));
+  const rest = S.total - S.items.length;
+  const more = $('#more');
+  more.replaceChildren(...(rest > 0 ? [el('button', {textContent:`Cargar ${Math.min(rest, SIZE)} mas (quedan ${rest})`, onclick:() => { S.page++; load(true); }})]
+                                    : [document.createTextNode(`${S.total} reels`)]));
+  select(S.sel, false);
+}
+
+function card(it, idx) {
+  const c = el('div', {className:'card' + (it.seen ? ' seen' : ''), id:'c-' + it.code});
+  c.onclick = () => select(idx, false);
+  const head = el('div', {className:'head'},
+    el('span', {className:'who'}, el('a', {href:it.url, target:'_blank', rel:'noopener', textContent:'@' + (it.uploader || 'desconocido')})),
+    ...(it.kind !== 'reel' ? [el('span', {className:'badge', textContent:'publicacion (no video)'})] : []),
+    el('span', {className:'date', textContent:it.saved_at}));
+  const body = it.caption || it.note;
+  const text = el('div', {className:'text' + (body ? '' : ' empty')}, ...(body ? hl(body) : [document.createTextNode('(sin descripcion en el export)')]));
+  if (body) text.onclick = () => text.classList.toggle('open');
+
+  const sel = el('select', {className:'cat' + (it.manual ? ' manual' : '') + (!it.manual && it.confidence < 0.5 ? ' low' : ''),
+    title: it.manual ? 'Corregido por ti' : `Automatico, confianza ${Math.round(it.confidence * 100)}%`});
+  S.meta.categories.forEach(n => sel.append(el('option', {value:n, textContent:n, selected:n === it.category})));
+  sel.onchange = () => save(it, {category: sel.value});
+  const bar = el('div', {className:'bar'}, sel);
+  if (it.manual) bar.append(el('button', {textContent:'quitar correccion', className:'mini', title:'volver a la categoria automatica', onclick:() => save(it, {category:''})}));
+  else bar.append(el('span', {className:'mini', textContent:`auto · ${Math.round(it.confidence * 100)}%`}));
+  bar.append(
+    el('button', {className:'fav' + (it.favorite ? ' on' : ''), textContent:it.favorite ? '★ favorito' : '☆ favorito', onclick:() => save(it, {favorite:!it.favorite})}),
+    el('button', {className:'sn' + (it.seen ? ' on' : ''), textContent:it.seen ? '✓ visto' : 'marcar visto', onclick:() => save(it, {seen:!it.seen})}),
+    el('button', {textContent:'nota', onclick:() => toggleNote(c, it)}),
+    el('button', {textContent:'+ etiqueta', onclick:() => addTag(it)}));
+  const tags = el('div', {className:'bar', style:'margin-top:.4rem'},
+    ...it.tags.map(t => el('button', {className:'tag', textContent:'#' + t, title:'clic: filtrar · doble clic: quitar',
+      onclick:() => { S.tag = t; S.page = 0; refresh(); }, ondblclick:() => save(it, {tags:it.tags.filter(x => x !== t)})})));
+  const ap = el('div', {className:'ap'}, ...it.apariciones.map(a =>
+    el('span', {textContent:({coleccion:'📁 ', chat:'💬 ', guardados:'🔖 '}[a.kind] || '') + a.label})));
+  c.append(head, text, bar);
+  if (it.tags.length) c.append(tags);
+  if (it.apariciones.length) c.append(ap);
+  if (it.user_note) c.append(el('div', {className:'mini', style:'margin-top:.4rem', textContent:'📝 ' + it.user_note}));
+  return c;
+}
+
+function toggleNote(c, it) {
+  const old = c.querySelector('textarea');
+  if (old) return old.remove();
+  const ta = el('textarea', {rows:3, value:it.user_note, placeholder:'Tu nota (se guarda al salir del cuadro)'});
+  ta.onblur = () => { if (ta.value !== it.user_note) save(it, {user_note:ta.value}); else ta.remove(); };
+  c.append(ta); ta.focus();
+}
+function addTag(it) {
+  const t = prompt('Etiqueta nueva para este reel (ej: probar, regalo, receta cena):');
+  if (t && t.trim()) save(it, {tags:[...it.tags, t.trim()]});
+}
+
+async function save(it, change) {
+  try {
+    const upd = await api('/api/reel/' + it.code, change);
+    const i = S.items.findIndex(x => x.code === it.code);
+    if (i >= 0) { S.items[i] = upd; const old = $('#c-' + it.code); old.replaceWith(card(upd, i)); }
+    if (i === S.sel) select(i, false);
+    loadMeta();
+  } catch (e) { alert('No se pudo guardar: ' + e.message); }
+}
+
+function select(i, scroll = true) {
+  document.querySelectorAll('.card.sel').forEach(c => c.classList.remove('sel'));
+  if (i < 0 || i >= S.items.length) { S.sel = -1; return; }
+  S.sel = i;
+  const c = $('#c-' + S.items[i].code);
+  if (c) { c.classList.add('sel'); if (scroll) c.scrollIntoView({block:'center', behavior:'smooth'}); }
+}
+
+document.addEventListener('keydown', e => {
+  const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+  if (e.key === 'Escape') { document.activeElement.blur(); return; }
+  if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
+  const it = S.items[S.sel];
+  if (e.key === '/') { e.preventDefault(); $('#q').focus(); }
+  else if (e.key === 'j') select(Math.min(S.sel + 1, S.items.length - 1));
+  else if (e.key === 'k') select(Math.max(S.sel - 1, 0));
+  else if (e.key === 'f' && it) save(it, {favorite:!it.favorite});
+  else if (e.key === 'v' && it) save(it, {seen:!it.seen});
+  else if (e.key === 'o' && it) window.open(it.url, '_blank', 'noopener');
+});
+
+$('#q').oninput = e => { clearTimeout(timer); timer = setTimeout(() => { S.q = e.target.value; S.page = 0; S.sel = -1; load(false); }, 150); };
+for (const k of ['cat', 'origin', 'sort', 'tag']) $('#' + k).onchange = e => { S[k] = e.target.value; S.page = 0; refresh(); };
+refresh();
+</script>
+</body>
+</html>

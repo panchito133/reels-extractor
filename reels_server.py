@@ -1,0 +1,285 @@
+"""Interfaz local de Reels Extractor: servidor HTTP de la libreria estandar, solo en 127.0.0.1.
+
+  python reels.py serve
+
+Sin dependencias. Busqueda con SQLite FTS5 (sin acentos ni mayusculas). Todo queda en tu PC.
+"""
+import json
+import re
+import sys
+import threading
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import parse_qs, urlparse
+
+import reels
+
+WEB = Path(__file__).parent / "web" / "index.html"
+PAGE_MAX = 100
+MAX_BODY = 64 * 1024
+
+
+# ---------------- Busqueda ----------------
+def _fts_text(con, code):
+    """Todo el texto buscable de un reel en una cadena sin acentos."""
+    r = con.execute("SELECT * FROM reels WHERE code=?", (code,)).fetchone()
+    if r is None:
+        return ""
+    extra = [x[0] for x in con.execute("SELECT tag FROM tags WHERE code=?", (code,))]
+    for sg in con.execute("SELECT collection, chat FROM sightings WHERE code=?", (code,)):
+        extra += [sg["collection"], sg["chat"]]
+    parts = [r["caption"], r["note"], r["transcript"], r["hashtags"], r["uploader"], r["user_note"], r["category"]] + extra
+    return reels._norm(" ".join(p for p in parts if p))
+
+
+def fts_setup(con):
+    con.execute("""CREATE VIRTUAL TABLE IF NOT EXISTS reels_fts USING fts5(
+        code UNINDEXED, text, tokenize='unicode61 remove_diacritics 2')""")
+
+
+def fts_rebuild(con):
+    fts_setup(con)
+    con.execute("DELETE FROM reels_fts")
+    for (code,) in con.execute("SELECT code FROM reels").fetchall():
+        con.execute("INSERT INTO reels_fts (code, text) VALUES (?,?)", (code, _fts_text(con, code)))
+    con.commit()
+
+
+def fts_update(con, code):
+    fts_setup(con)
+    con.execute("DELETE FROM reels_fts WHERE code=?", (code,))
+    con.execute("INSERT INTO reels_fts (code, text) VALUES (?,?)", (code, _fts_text(con, code)))
+
+
+def _match(q):
+    words = re.findall(r"\w+", reels._norm(q))
+    return " ".join(f'"{w}"*' for w in words)
+
+
+def _where(p):
+    """Condiciones y parametros a partir de los filtros de la interfaz."""
+    w, args = ["1=1"], []
+    if p.get("cat"):
+        w.append("r.category=?"); args.append(p["cat"])
+    origin = p.get("origin", "")
+    if origin.startswith("src:"):
+        w.append("EXISTS (SELECT 1 FROM sightings s WHERE s.code=r.code AND s.source=?)"); args.append(origin[4:])
+    elif origin.startswith("col:"):
+        w.append("EXISTS (SELECT 1 FROM sightings s WHERE s.code=r.code AND s.collection=?)"); args.append(origin[4:])
+    elif origin.startswith("chat:"):
+        w.append("EXISTS (SELECT 1 FROM sightings s WHERE s.code=r.code AND s.chat=?)"); args.append(origin[5:])
+    if p.get("uploader"):
+        w.append("r.uploader=?"); args.append(p["uploader"])
+    if p.get("tag"):
+        w.append("EXISTS (SELECT 1 FROM tags t WHERE t.code=r.code AND t.tag=?)"); args.append(p["tag"])
+    if p.get("kind"):
+        w.append("r.kind=?"); args.append(p["kind"])
+    view = p.get("view", "all")
+    if view == "fav":
+        w.append("r.favorite=1")
+    elif view == "unseen":
+        w.append("COALESCE(r.seen,0)=0")
+    elif view == "review":
+        w.append("COALESCE(r.category_manual,'')='' AND (r.category='Otros' OR r.confidence<0.5)")
+    return " AND ".join(w), args
+
+
+ORDER = {
+    "saved": "r.saved_at DESC, r.code",
+    "conf": "r.confidence ASC, r.saved_at DESC",
+    "uploader": "r.uploader COLLATE NOCASE, r.saved_at DESC",
+}
+
+
+def search(con, p):
+    """{'total': n, 'items': [...]} segun los filtros p (dict de str)."""
+    where, args = _where(p)
+    q = _match(p.get("q", ""))
+    size = max(1, min(int(p.get("size", 40) or 40), PAGE_MAX))
+    page = max(0, int(p.get("page", 0) or 0))
+    if q:
+        base = "FROM reels_fts JOIN reels r ON r.code=reels_fts.code WHERE reels_fts MATCH ? AND " + where
+        args = [q] + args
+        order = "ORDER BY rank"
+    else:
+        base = "FROM reels r WHERE " + where
+        order = "ORDER BY " + ORDER.get(p.get("sort", "saved"), ORDER["saved"])
+    total = con.execute("SELECT COUNT(*) " + base, args).fetchone()[0]
+    rows = con.execute(f"SELECT r.* {base} {order} LIMIT ? OFFSET ?", args + [size, page * size]).fetchall()
+    return {"total": total, "items": [_item(con, r) for r in rows]}
+
+
+def _item(con, r):
+    code = r["code"]
+    seen_labels, apar = set(), []
+    for sg in con.execute("SELECT source, collection, chat FROM sightings WHERE code=? ORDER BY id", (code,)):
+        if sg["collection"]:
+            label, kind = sg["collection"], "coleccion"
+        elif sg["source"] == "chat":
+            label, kind = sg["chat"], "chat"
+        else:
+            label, kind = "guardados", "guardados"
+        if label and (kind, label) not in seen_labels:
+            seen_labels.add((kind, label))
+            apar.append({"kind": kind, "label": label})
+    return {
+        "code": code, "url": r["url"], "kind": r["kind"], "uploader": r["uploader"] or "",
+        "caption": r["caption"] or "", "note": r["note"] or "", "hashtags": r["hashtags"] or "",
+        "saved_at": r["saved_at"] or "", "category": r["category"] or "Otros",
+        "manual": bool(r["category_manual"]), "confidence": r["confidence"] or 0,
+        "favorite": bool(r["favorite"]), "seen": bool(r["seen"]), "user_note": r["user_note"] or "",
+        "tags": [x[0] for x in con.execute("SELECT tag FROM tags WHERE code=? ORDER BY tag", (code,))],
+        "apariciones": apar, "has_text": bool(r["caption"] or r["note"]),
+    }
+
+
+def meta(con):
+    n = con.execute("SELECT COUNT(*) FROM reels").fetchone()[0]
+    manual = con.execute("SELECT COUNT(*) FROM reels WHERE COALESCE(category_manual,'')!=''").fetchone()[0]
+    q = lambda sql: [{"name": a, "count": b} for a, b in con.execute(sql) if a]
+    return {
+        "total": n, "manual": manual, "nb_min": reels.NB_MIN_LABELS, "nb_ready": manual >= reels.NB_MIN_LABELS,
+        "categories": sorted(set(reels.load_categories()) | {reels.OTHER}),
+        "category_counts": q("SELECT category, COUNT(*) FROM reels GROUP BY 1 ORDER BY 2 DESC"),
+        "collections": q("SELECT collection, COUNT(DISTINCT code) FROM sightings WHERE collection!='' GROUP BY 1 ORDER BY 2 DESC"),
+        "chats": q("SELECT chat, COUNT(DISTINCT code) FROM sightings WHERE source='chat' AND chat!='' GROUP BY 1 ORDER BY 2 DESC LIMIT 60"),
+        "sources": q("SELECT source, COUNT(DISTINCT code) FROM sightings WHERE source!='' GROUP BY 1 ORDER BY 2 DESC"),
+        "tags": q("SELECT tag, COUNT(*) FROM tags GROUP BY 1 ORDER BY 2 DESC LIMIT 80"),
+        "review": con.execute("SELECT COUNT(*) FROM reels WHERE COALESCE(category_manual,'')='' AND (category='Otros' OR confidence<0.5)").fetchone()[0],
+        "favorites": con.execute("SELECT COUNT(*) FROM reels WHERE favorite=1").fetchone()[0],
+        "unseen": con.execute("SELECT COUNT(*) FROM reels WHERE COALESCE(seen,0)=0").fetchone()[0],
+    }
+
+
+class BadRequest(Exception):
+    pass
+
+
+def update_reel(con, code, body):
+    """Aplica los cambios permitidos de la interfaz a un reel y devuelve el reel actualizado."""
+    if con.execute("SELECT 1 FROM reels WHERE code=?", (code,)).fetchone() is None:
+        raise BadRequest("reel inexistente")
+    if "category" in body:
+        cat = body["category"]
+        if cat and cat not in set(reels.load_categories()) | {reels.OTHER}:
+            raise BadRequest("categoria desconocida")
+        con.execute("UPDATE reels SET category_manual=? WHERE code=?", (cat or "", code))
+    for k in ("favorite", "seen"):
+        if k in body:
+            con.execute(f"UPDATE reels SET {k}=? WHERE code=?", (1 if body[k] else 0, code))
+    if "user_note" in body:
+        con.execute("UPDATE reels SET user_note=? WHERE code=?", (str(body["user_note"])[:2000], code))
+    if "tags" in body:
+        if not isinstance(body["tags"], list) or len(body["tags"]) > 20:
+            raise BadRequest("etiquetas invalidas")
+        tags = {re.sub(r"\s+", " ", str(t)).strip().lower()[:40] for t in body["tags"]} - {""}
+        con.execute("DELETE FROM tags WHERE code=?", (code,))
+        con.executemany("INSERT INTO tags (code, tag) VALUES (?,?)", [(code, t) for t in sorted(tags)])
+    if "category" in body:
+        reels.reclassify(con, [code])
+    fts_update(con, code)
+    con.commit()
+    return _item(con, con.execute("SELECT * FROM reels WHERE code=?", (code,)).fetchone())
+
+
+# ---------------- HTTP ----------------
+class Handler(BaseHTTPRequestHandler):
+    server_version = "ReelsLocal"
+
+    def log_message(self, *a):  # silencio: no ensuciar la consola
+        pass
+
+    def _host_ok(self):
+        host = (self.headers.get("Host") or "").split(":")[0]
+        return host in ("127.0.0.1", "localhost")  # evita DNS rebinding
+
+    def _send(self, code, payload, ctype="application/json; charset=utf-8"):
+        data = payload if isinstance(payload, bytes) else json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self):
+        if not self._host_ok():
+            return self._send(403, {"error": "host no permitido"})
+        u = urlparse(self.path)
+        try:
+            if u.path == "/":
+                return self._send(200, WEB.read_bytes(), "text/html; charset=utf-8")
+            con = reels.db()
+            try:
+                if u.path == "/api/meta":
+                    return self._send(200, meta(con))
+                if u.path == "/api/reels":
+                    p = {k: v[0] for k, v in parse_qs(u.query).items()}
+                    return self._send(200, search(con, p))
+            finally:
+                con.close()
+        except Exception as e:  # nunca tumbar el servidor por una peticion
+            return self._send(500, {"error": str(e)})
+        self._send(404, {"error": "no existe"})
+
+    def do_POST(self):
+        if not self._host_ok():
+            return self._send(403, {"error": "host no permitido"})
+        origin = self.headers.get("Origin")
+        port = self.server.server_address[1]
+        if origin and origin not in (f"http://127.0.0.1:{port}", f"http://localhost:{port}"):
+            return self._send(403, {"error": "origen no permitido"})  # evita CSRF desde otras webs
+        if "application/json" not in (self.headers.get("Content-Type") or ""):
+            return self._send(415, {"error": "se espera JSON"})
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            if n > MAX_BODY:
+                return self._send(413, {"error": "cuerpo demasiado grande"})
+            body = json.loads(self.rfile.read(n) or b"{}")
+            u = urlparse(self.path)
+            con = reels.db()
+            try:
+                m = re.fullmatch(r"/api/reel/([\w-]+)", u.path)
+                if m:
+                    return self._send(200, update_reel(con, m.group(1), body))
+                if u.path == "/api/reclassify":
+                    count, nb = reels.reclassify(con)
+                    fts_rebuild(con)
+                    return self._send(200, {"reclassified": count, "naive_bayes": nb.ready})
+            finally:
+                con.close()
+        except BadRequest as e:
+            return self._send(400, {"error": str(e)})
+        except Exception as e:
+            return self._send(500, {"error": str(e)})
+        self._send(404, {"error": "no existe"})
+
+
+def make_server(port=8765):
+    """Crea el servidor en 127.0.0.1; si el puerto esta ocupado prueba los siguientes."""
+    for p in range(port, port + 20):
+        try:
+            return ThreadingHTTPServer(("127.0.0.1", p), Handler)
+        except OSError:
+            continue
+    raise SystemExit(f"No hay puerto libre entre {port} y {port + 19}.")
+
+
+def serve(port=8765, open_browser=True):
+    con = reels.db()
+    fts_rebuild(con)
+    con.close()
+    srv = make_server(port)
+    url = f"http://127.0.0.1:{srv.server_address[1]}/"
+    print(f"Reels Extractor abierto en {url}  (Ctrl+C para cerrar). Solo accesible desde este PC.")
+    if open_browser:
+        threading.Timer(0.5, webbrowser.open, args=(url,)).start()
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        print("\nCerrado.")
+    finally:
+        srv.server_close()
