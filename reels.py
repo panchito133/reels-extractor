@@ -146,6 +146,13 @@ DEFAULT_CATEGORIES = {
         "marketing de juegos^4", "game marketing^4", "publisher*^3", "kickstarter^3", "crowdfunding^3",
         "negocio*^2", "emprend*^2", "entrepreneur*^2", "freelanc*^2", "newsletter*^2",
         "youtube automation^3", "creator economy^3", "contenido viral^2",
+        "clipping^6", "clipper*^6", "clipear^6", "clipea*^5", "clip farming^6", "clips virales^5", "viral clips^5", "viral clip^5",
+        "youtube shorts^5", "viral shorts^5", "faceless shorts^5", "stickman*^3", "ai shorts^4", "yt shorts^5", "shorts de youtube^5", "tiktok shorts^4", "faceless channel*^5", "canal faceless^5",
+        "canal de youtube^4", "youtube channel*^4", "youtuber*^3", "reels virales^5", "viral reels^5",
+        "crear reels^4", "hacer reels^4", "reels de instagram^3", "instagram reels^3", "crear contenido^3", "create content^3",
+        "content creation^4", "creacion de contenido^4", "monetizar tu canal^5", "grow your channel^5", "crecer en youtube^5",
+        "crecer en instagram^4", "grow on instagram^4", "algoritmo de youtube^4", "youtube algorithm^4", "editar shorts^4",
+        "ai video^3", "video con ia^3", "videos con ia^3", "podcast clips^4", "clip podcast*^4", "repurpos*^4",
         "marca personal", "personal brand", "money", "dinero", "finanzas", "finance", "invert*", "invest*",
         "crypto*", "bitcoin", "seguidores", "followers", "creator*", "creador*", "audience", "audiencia",
         "shopify", "profit*", "ingresos", "make money"],
@@ -347,7 +354,12 @@ def decide(row, nb=None):
     if nb is None or not nb.ready:
         return classify_rules(sc)
     p = nb.proba(features(row))
-    comb = {c: p.get(c, 1e-6) * (1 + sc.get(c, 0)) for c in set(p) | set(sc)}
+    # El NB solo desempata entre categorias con evidencia de reglas (>= MIN_SCORE): con pocas etiquetas manuales
+    # (hoy solo en 4 categorias) arrastraria todo a ellas. Categorias sin etiquetas tienen piso 0.15.
+    cand = {c: max(p.get(c, 0), 0.15) * (1 + sc[c]) for c in sc if sc[c] >= MIN_SCORE}
+    if not cand:
+        return OTHER, 0.0
+    comb = cand
     z = sum(comb.values())
     best = max(comb, key=comb.get)
     return best, round(comb[best] / z, 2)
