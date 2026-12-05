@@ -188,7 +188,7 @@ def skills(con):
                                "what": (r["what"] or "")[:160]})
     out = []
     for k, t in tools.items():
-        h = con.execute("SELECT name, url, info, status, note, category_manual, project_manual FROM herramientas WHERE key=?", (k,)).fetchone()
+        h = con.execute("SELECT name, url, info, status, note, category_manual, project_manual, stars, pushed_at, created_at, repo_state FROM herramientas WHERE key=?", (k,)).fetchone()
         name = h["name"] if h and h["name"] else t["name"]
         info = h["info"] if h else ""
         text = f"{name} {info}"
@@ -203,6 +203,8 @@ def skills(con):
         out.append({"key": k, "name": name, "url": h["url"] if h else "", "info": info,
                     "status": h["status"] if h else "", "note": h["note"] if h else "",
                     "category": cat, "project": proj, "base": k in BASE_TOOLS,
+                    "stars": h["stars"] if h and h["stars"] is not None else -1, "pushed_at": h["pushed_at"] if h else "",
+                    "created_at": h["created_at"] if h else "", "repo_state": h["repo_state"] if h else "",
                     "count": len(t["reels"]), "reels": t["reels"]})
     return {"tools": out}
 

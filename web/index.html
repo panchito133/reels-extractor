@@ -64,6 +64,7 @@ details.fold{margin:.4rem 0}details.fold>summary{cursor:pointer;color:var(--mute
 .empty-all{text-align:center;color:var(--mute);margin:3rem 0}
 body.skillsview #origin,body.skillsview #tag,body.skillsview #action{display:none}
 .projsel{font-size:.8rem;padding:.1rem .3rem}.projsel.on{background:var(--accbg);color:var(--acc);border-color:var(--acc)}
+.life{display:flex;flex-wrap:wrap;gap:.3rem .9rem;font-size:.82rem;color:var(--mute);margin:.25rem 0}.badge.warn{background:var(--warnbg);color:var(--warn)}.badge.good{background:#d9f2e3;color:#14633a}
 </style>
 </head>
 <body>
@@ -150,7 +151,17 @@ async function load(append) {
   S.items = append ? S.items.concat(r.items) : r.items;
   render();
 }
-const refresh = async () => { S.sel = -1; await loadMeta(); await load(false); };
+const SORT_REELS = [['value','Mas valiosos primero'],['saved','Mas recientes'],['conf','Menos seguros primero'],['uploader','Por cuenta']];
+const SORT_SKILLS = [['mentions','Mas mencionados (hype)'],['stars','Mas estrellas (valor)'],['pushed','Ultimo commit mas reciente'],['name','Por nombre']];
+function setSortOptions() {
+  const skills = S.view === 'skills', want = skills ? SORT_SKILLS : SORT_REELS;
+  if (S.sortFor !== skills) {
+    S.sortFor = skills; S.sort = want[0][0];
+    $('#sort').replaceChildren(...want.map(([v, t]) => el('option', {value:v, textContent:t})));
+  }
+  $('#sort').value = S.sort;
+}
+const refresh = async () => { setSortOptions(); S.sel = -1; await loadMeta(); await load(false); };
 
 async function loadSkills() {
   const id = ++reqId;
@@ -159,6 +170,16 @@ async function loadSkills() {
   S.skills = r.tools;
   if (S.nskills !== r.tools.length) { S.nskills = r.tools.length; loadMeta(); }
   renderSkills();
+}
+const daysSince = d => d ? Math.floor((Date.now() - new Date(d).getTime()) / 864e5) : null;
+const ago = d => { const n = daysSince(d); if (n === null) return '?'; if (n < 1) return 'hoy'; if (n < 31) return 'hace ' + n + ' d';
+  if (n < 365) return 'hace ' + Math.round(n / 30) + ' meses'; return 'hace ' + (n / 365).toFixed(1).replace('.0', '') + ' anos'; };
+const kfmt = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(n >= 1e4 ? 0 : 1) + 'k' : String(n);
+function lifeInfo(t) {  // hype (cuanto suena en tus reels) vs valor (cuanta vida y gente tiene el repo)
+  if (t.stars < 0 && !t.pushed_at) return null;
+  const quiet = daysSince(t.pushed_at), solid = t.stars >= 1000 && quiet !== null && quiet <= 90 && t.repo_state !== 'archivado';
+  const hype = t.count >= 2 && (t.stars < 500 || (quiet !== null && quiet > 180) || t.repo_state === 'archivado');
+  return {solid, hype};
 }
 function skillCard(t) {
   const set = async st => { await api('/api/tool/' + t.key, {status:t.status === st ? '' : st, name:t.name}); loadSkills(); };
@@ -175,6 +196,16 @@ function skillCard(t) {
           ...S.meta.categories.map(n => el('option', {value:n, textContent:n}))); sel.value = t.category;
         sel.onchange = async () => { await api('/api/tool/' + t.key, {category:sel.value, name:t.name}); loadSkills(); }; return sel; })(),
       projSelect(t.project, async v => { await api('/api/tool/' + t.key, {project:v, name:t.name}); loadSkills(); })),
+    ...(() => { const li = lifeInfo(t); if (!li) return [];
+      return [el('div', {className:'life'},
+        el('span', {textContent:'★ ' + (t.stars >= 0 ? kfmt(t.stars) : '?')}),
+        el('span', {textContent:'ultimo commit ' + ago(t.pushed_at)}),
+        el('span', {textContent:'creado ' + ago(t.created_at)}),
+        el('span', {textContent:t.count + (t.count === 1 ? ' mencion' : ' menciones') + ' en tus reels'}),
+        ...(t.repo_state === 'archivado' ? [el('span', {className:'badge warn', textContent:'archivado'})] : []),
+        ...(t.repo_state === 'no_existe' ? [el('span', {className:'badge warn', textContent:'repo no existe'})] : []),
+        ...(li.solid ? [el('span', {className:'badge good', title:'mas de 1.000 estrellas y movimiento en los ultimos 90 dias', textContent:'💎 solido'})] : []),
+        ...(li.hype ? [el('span', {className:'badge warn', title:'suena en 2+ reels pero tiene pocas estrellas o lleva meses sin cambios', textContent:'⚠ posible hype'})] : []))]; })(),
     el('div', {className:'sinfo' + (t.info ? '' : ' noinfo'), textContent:t.info || 'Sin mas info todavia.'}),
     el('div', {className:'bar'}, ...Object.entries(TS).map(([st, [lbl, ic]]) =>
       el('button', {className:'tsb' + (t.status === st ? ' on ts-' + st : ''), textContent:ic + ' ' + lbl, onclick:() => set(st)}))),
@@ -184,7 +215,12 @@ function renderSkills() {
   const w = words();
   let ts = (S.skills || []).filter(t => (!S.toolstatus || t.status === S.toolstatus) && (!S.cat || t.category === S.cat) && (!S.project || t.project === S.project) &&
     w.every(x => (t.name + ' ' + t.info).toLowerCase().includes(x.toLowerCase())));
-  ts.sort(S.sort === 'uploader' ? (a, b) => a.name.localeCompare(b.name) : (a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  const byName = (a, b) => a.name.localeCompare(b.name);
+  const cmp = {name: byName,
+    stars: (a, b) => b.stars - a.stars || byName(a, b),
+    pushed: (a, b) => (b.pushed_at || '').localeCompare(a.pushed_at || '') || byName(a, b),
+    mentions: (a, b) => b.count - a.count || byName(a, b)}[S.sort] || byName;
+  ts.sort(cmp);
   const by = {};
   ts.forEach(t => (by[t.project || 'Sin proyecto'] = by[t.project || 'Sin proyecto'] || []).push(t));
   const order = [...S.meta.project_list, 'Sin proyecto'];

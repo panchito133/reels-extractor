@@ -23,7 +23,7 @@ import sys
 import tempfile
 import unicodedata
 import zipfile
-from datetime import datetime
+from datetime import datetime, timedelta
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -32,7 +32,7 @@ DB_PATH = HERE / "reels.db"
 URL_RE = re.compile(r"https?://(?:www\.)?instagram\.com/(?:[\w.]+/)?(reels?|p|tv)/([\w-]+)", re.I)
 
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 
 
 def kind_of(url):
@@ -120,6 +120,12 @@ def db():
             if col not in cols:
                 con.execute(f"ALTER TABLE herramientas ADD COLUMN {col} TEXT DEFAULT ''")
         con.execute("UPDATE fichas SET project='Roblox' WHERE project='Steam'")  # el juego es uno solo
+    if ver < 8:  # v8: vida del repo de cada herramienta (estrellas, ultimo commit) para comparar hype vs valor
+        cols = [r[1] for r in con.execute("PRAGMA table_info(herramientas)")]
+        for col, ddl in (("stars", "INTEGER DEFAULT -1"), ("pushed_at", "TEXT DEFAULT ''"), ("created_at", "TEXT DEFAULT ''"),
+                         ("repo_state", "TEXT DEFAULT ''"), ("repo_checked", "TEXT DEFAULT ''")):
+            if col not in cols:
+                con.execute(f"ALTER TABLE herramientas ADD COLUMN {col} {ddl}")
     con.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
     con.commit()
     return con
@@ -1015,9 +1021,52 @@ def tool_key(name):
     return re.sub(r"[^a-z0-9]+", "", _norm(name))
 
 
+def repo_of(url):
+    m = re.match(r"https://github\.com/([\w.-]+)/([\w.-]+)", url or "")
+    return (m.group(1), m.group(2).removesuffix(".git")) if m else None
+
+
+def cmd_refresh_repos(con, max_n=60, stale_days=7):
+    """Trae estrellas, fecha de creacion y ultimo commit de cada repo de GitHub. Sin token GitHub deja 60
+    consultas por hora: se para solo al llegar al limite y la proxima vez sigue con los que faltan."""
+    import urllib.request, urllib.error
+    rows = con.execute("SELECT key, url, repo_checked FROM herramientas WHERE url LIKE 'https://github.com/%'").fetchall()
+    limit = (datetime.now() - timedelta(days=stale_days)).strftime("%Y-%m-%d")
+    todo = {}
+    for r in rows:
+        rp = repo_of(r["url"])
+        if rp and (not r["repo_checked"] or r["repo_checked"] < limit):
+            todo.setdefault(rp, []).append(r["key"])
+    print(f"{len(todo)} repos por consultar (maximo {max_n} en esta pasada)")
+    done = 0
+    for (owner, repo), keys in list(todo.items())[:max_n]:
+        req = urllib.request.Request(f"https://api.github.com/repos/{owner}/{repo}", headers={"User-Agent": "reels-extractor"})
+        try:
+            with urllib.request.urlopen(req, timeout=20) as resp:
+                d = json.load(resp)
+            state = "archivado" if d.get("archived") else "ok"
+            vals = (d.get("stargazers_count", -1), (d.get("pushed_at") or "")[:10], (d.get("created_at") or "")[:10], state)
+        except urllib.error.HTTPError as e:
+            if e.code in (403, 429):
+                print("  limite de GitHub alcanzado; sigue en una hora")
+                break
+            vals = (-1, "", "", "no_existe" if e.code == 404 else f"error {e.code}")
+        except Exception as e:
+            print(f"  {owner}/{repo}: {e}")
+            continue
+        for k in keys:
+            con.execute("UPDATE herramientas SET stars=?, pushed_at=?, created_at=?, repo_state=?, repo_checked=? WHERE key=?",
+                        (*vals, datetime.now().strftime("%Y-%m-%d"), k))
+        con.commit()
+        done += 1
+    print(f"Repos actualizados: {done}")
+
+
 def cmd_tools(args):
     """tools --import FILE.jsonl  ({"name","url","info"}: no toca tu veredicto) | tools [--status X]: lista."""
     con = db()
+    if getattr(args, "refresh", False):
+        return cmd_refresh_repos(con)
     if args.import_file:
         ok = 0
         for ln, line in enumerate(open(args.import_file, encoding="utf-8"), 1):
@@ -1192,6 +1241,7 @@ def main():
     p = sub.add_parser("tools", help="herramientas/skills: importar info y enlaces (--import) o listar tu veredicto")
     p.add_argument("--import", dest="import_file")
     p.add_argument("--status", choices=TOOL_STATUS[1:])
+    p.add_argument("--refresh", action="store_true", help="traer estrellas y ultimo commit de los repos de GitHub")
     p.set_defaults(fn=cmd_tools)
     p = sub.add_parser("fichas", help="fichas de cada reel: listar pendientes, importar (--import) o ver estadisticas")
     p.add_argument("--import", dest="import_file", help="archivo .jsonl con una ficha por linea")
