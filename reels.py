@@ -1187,6 +1187,11 @@ def cmd_tanda(args):
     reels_media.cmd_tanda(args)
 
 
+def cmd_add(args):
+    import reels_queue
+    reels_queue.cmd_add(args)
+
+
 def cmd_serve(args):
     import reels_server
     reels_server.serve(port=args.port, open_browser=not args.no_browser)
@@ -1284,6 +1289,13 @@ def main():
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--pending", action="store_true", help="listar los fotogramas ya bajados que faltan por leer")
     p.set_defaults(fn=cmd_frames)
+
+    p = sub.add_parser("add", help="anadir reels por enlace y procesarlos (audio -> transcripcion -> fotogramas)")
+    p.add_argument("links", nargs="*", help="enlaces de Instagram (reel/p/tv)")
+    p.add_argument("--file", help="archivo de texto con enlaces")
+    p.add_argument("--no-process", action="store_true", help="solo registrar, sin descargar nada")
+    p.add_argument("--batch", type=int, default=10)
+    p.set_defaults(fn=cmd_add)
 
     p = sub.add_parser("tanda", help="tanda completa: audio -> transcribir (con voz) -> fotogramas (sin voz)")
     p.add_argument("--limit", type=int, default=6)

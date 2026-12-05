@@ -64,6 +64,8 @@ details.fold{margin:.4rem 0}details.fold>summary{cursor:pointer;color:var(--mute
 .empty-all{text-align:center;color:var(--mute);margin:3rem 0}
 body.skillsview #origin,body.skillsview #tag,body.skillsview #action{display:none}
 .projsel{font-size:.8rem;padding:.1rem .3rem}.projsel.on{background:var(--accbg);color:var(--acc);border-color:var(--acc)}
+.addbox{display:flex;gap:.5rem;align-items:flex-start;margin:.4rem 0}.addbox textarea{flex:1;min-height:2.2rem;height:2.2rem;resize:vertical;font:inherit;padding:.35rem .5rem;border:1px solid var(--line,#ccc);border-radius:6px}
+.qpanel{font-size:.85rem;color:var(--mute);margin:.2rem 0}.qpanel .qi{display:flex;gap:.6rem;padding:.1rem 0}.qpanel a{color:inherit}
 .life{display:flex;flex-wrap:wrap;gap:.3rem .9rem;font-size:.82rem;color:var(--mute);margin:.25rem 0}.badge.warn{background:var(--warnbg);color:var(--warn)}.badge.good{background:#d9f2e3;color:#14633a}
 </style>
 </head>
@@ -73,6 +75,8 @@ body.skillsview #origin,body.skillsview #tag,body.skillsview #action{display:non
     <h1>Mis reels</h1>
     <input id="q" type="search" placeholder="Buscar en descripcion, cuenta, etiquetas, chats...   ( / )" autocomplete="off">
   </div>
+  <div class="addbox"><textarea id="addtxt" placeholder="Pegar enlaces de reels de Instagram (uno o varios) para anadirlos y procesarlos..."></textarea><button id="addbtn">Anadir</button></div>
+  <div class="qpanel" id="qpanel"></div>
   <div class="row" id="views"></div>
   <div class="row">
     <select id="cat"></select>
@@ -379,6 +383,37 @@ document.addEventListener('keydown', e => {
 $('#q').oninput = e => { clearTimeout(timer); timer = setTimeout(() => { S.q = e.target.value; S.page = 0; S.sel = -1; S.view === 'skills' ? renderSkills() : load(false); }, 150); };
 for (const k of ['cat', 'origin', 'sort', 'project', 'tag', 'action', 'toolstatus']) $('#' + k).onchange = e => { S[k] = e.target.value; S.page = 0; refresh(); };
 refresh();
+
+// ---- Anadir por enlace + cola
+async function loadQueue() {
+  let q;
+  try { q = await api('/api/queue'); } catch (e) { return; }
+  const box = $('#qpanel'); box.replaceChildren();
+  const active = q.items.filter(i => !['listo','no disponible','sin contenido extraible','fallo repetido'].includes(i.state));
+  const recent = q.items.slice(0, 6);
+  if (!q.items.length) { S.qpoll = false; return; }
+  const w = q.worker;
+  let head = w.blocked_wait_s ? 'Instagram limito las descargas: la cola reintenta sola mas tarde.' : (w.running && w.current ? 'Procesando ' + w.current + '...' : w.message);
+  box.append(el('div', {textContent: 'Cola: ' + head}));
+  recent.forEach(i => box.append(el('div', {className:'qi'},
+    el('a', {href:i.url, target:'_blank', rel:'noopener', textContent:i.code}),
+    el('span', {textContent:'[' + i.category + '] ' + i.state + (i.uploader ? ' - @' + i.uploader : '')}))));
+  S.qpoll = active.length > 0;
+}
+async function addLinks() {
+  const t = $('#addtxt').value.trim();
+  if (!t) return;
+  try {
+    const r = await api('/api/add', {text: t});
+    $('#addtxt').value = '';
+    const n = r.added.filter(a => a.new).length;
+    alert(r.added.length + ' enlaces: ' + n + ' nuevos, ' + (r.added.length - n) + ' ya estaban. Se procesan en segundo plano.');
+    S.qpoll = true; loadQueue(); refresh();
+  } catch (e) { alert('No se pudo anadir: ' + e.message); }
+}
+$('#addbtn').addEventListener('click', addLinks);
+setInterval(() => { if (S.qpoll) loadQueue(); }, 8000);
+loadQueue();
 </script>
 </body>
 </html>

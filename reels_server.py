@@ -16,6 +16,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import reels
+import reels_queue
 
 WEB = Path(__file__).parent / "web" / "index.html"
 PAGE_MAX = 100
@@ -328,6 +329,8 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 if u.path == "/api/meta":
                     return self._send(200, meta(con))
+                if u.path == "/api/queue":
+                    return self._send(200, reels_queue.queue_view(con))
                 if u.path == "/api/skills":
                     return self._send(200, skills(con))
                 if u.path == "/api/reels":
@@ -362,6 +365,17 @@ class Handler(BaseHTTPRequestHandler):
                 m = re.fullmatch(r"/api/tool/([a-z0-9]{1,80})", u.path)
                 if m:
                     return self._send(200, update_tool(con, m.group(1), body))
+                if u.path == "/api/add":
+                    text = body.get("text", "")
+                    if not isinstance(text, str) or len(text) > 20000:
+                        raise BadRequest("texto invalido")
+                    added = reels_queue.add_links(con, text)
+                    if not added:
+                        raise BadRequest("no encontre ningun enlace de Instagram")
+                    for a in added:
+                        fts_update(con, a["code"])
+                    reels_queue.WORKER.kick()
+                    return self._send(200, {"added": added})
                 if u.path == "/api/reclassify":
                     count, nb = reels.reclassify(con)
                     fts_rebuild(con)
@@ -396,6 +410,7 @@ def serve(port=8765, open_browser=True):
     fts_rebuild(con)
     con.close()
     srv = make_server(port)
+    reels_queue.WORKER.kick()  # retoma los reels anadidos a mano que quedaron a medias
     url = f"http://127.0.0.1:{srv.server_address[1]}/"
     print(f"Reels Extractor abierto en {url}  (Ctrl+C para cerrar). Solo accesible desde este PC.")
     if open_browser:

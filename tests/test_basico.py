@@ -730,3 +730,88 @@ class TestAudio(unittest.TestCase):
     def test_fetch_antiguo_esta_bloqueado(self):
         with self.assertRaises(SystemExit):
             reels.cmd_fetch(argparse.Namespace(force_old=False))
+
+
+class TestAnadirPorEnlace(unittest.TestCase):
+    """Anadir enlaces y procesarlos de punta a punta con yt-dlp, whisper y ffmpeg FALSOS."""
+
+    def setUp(self):
+        import subprocess
+        import reels_media
+        import reels_queue
+        self.rm, self.rq = reels_media, reels_queue
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        root = Path(self.tmp.name)
+        reels.HERE = root
+        reels.DB_PATH = root / "reels.db"
+        reels._CAT_RE = None
+        self.rm.SLEEP = lambda s: None
+        self.rq._META_TRIED.clear()
+        self.rq.fetch_meta = lambda con, code, url: False
+        self.script = {}
+
+        def fake_audio(url, outtmpl):
+            code = url.rstrip("/").split("/")[-1]
+            rc, err = self.script.get(code, (0, ""))
+            if rc == 0:
+                Path(outtmpl.replace("%(ext)s", "m4a")).write_bytes(b"a")
+            return subprocess.CompletedProcess([], rc, "", err)
+
+        def fake_video(url, outtmpl):
+            Path(outtmpl.replace("%(ext)s", "mp4")).write_bytes(b"v")
+            return subprocess.CompletedProcess([], 0, "", "")
+
+        def fake_sheets(video, outdir, n=12):
+            (outdir / "sheet1.jpg").write_bytes(b"j")
+            return [outdir / "sheet1.jpg"]
+
+        class Info:
+            language = "es"
+
+        class Model:
+            def transcribe(s, path, beam_size, vad_filter):
+                class Seg:
+                    text = "texto largo de prueba sobre claude code y skills" if "VOZ" in str(path) else ""
+                return [Seg()], Info()
+
+        self.rm.run_ytdlp, self.rm.run_ytdlp_video, self.rm.make_sheets = fake_audio, fake_video, fake_sheets
+        self.rm.load_model = lambda name: Model()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_extrae_enlaces_sin_repetir_y_con_texto_alrededor(self):
+        t = "mira https://www.instagram.com/reel/AAAAAAAAAAA/?igsh=x y https://instagram.com/reels/BBBBBBBBBBB y otra vez https://www.instagram.com/reel/AAAAAAAAAAA/ y https://example.com"
+        self.assertEqual(self.rq.extract_urls(t), ["https://www.instagram.com/reel/AAAAAAAAAAA/", "https://www.instagram.com/reel/BBBBBBBBBBB/"])
+
+    def test_anadir_no_duplica_y_marca_origen_manual(self):
+        con = reels.db()
+        r1 = self.rq.add_links(con, "https://www.instagram.com/reel/AAAAAAAAAAA/")
+        r2 = self.rq.add_links(con, "https://www.instagram.com/reel/AAAAAAAAAAA/")
+        self.assertEqual([a["new"] for a in r1 + r2], [True, False])
+        self.assertEqual(con.execute("SELECT COUNT(*), MIN(source) FROM reels").fetchone()[:], (1, "manual"))
+
+    def test_sin_voz_termina_en_fotogramas(self):
+        con = reels.db()
+        self.rq.add_links(con, "https://www.instagram.com/reel/AAAAAAAAAAA/")
+        res = self.rq.process(["AAAAAAAAAAA"])
+        self.assertFalse(res["blocked"])
+        row = con.execute("SELECT * FROM reels WHERE code='AAAAAAAAAAA'").fetchone()
+        self.assertEqual(row["frames_status"], "ok")
+        self.assertEqual(self.rq.state_of(row, False), "fotogramas listos (ficha pendiente)")
+
+    def test_bloqueo_detiene_y_deja_pendiente(self):
+        con = reels.db()
+        self.rq.add_links(con, "https://www.instagram.com/reel/AAAAAAAAAAA/")
+        self.script["AAAAAAAAAAA"] = (1, "ERROR: login required; rate-limit")
+        res = self.rq.process(["AAAAAAAAAAA"])
+        self.assertTrue(res["blocked"])
+        row = con.execute("SELECT * FROM reels WHERE code='AAAAAAAAAAA'").fetchone()
+        self.assertEqual(self.rq.state_of(row, False), "en cola")  # se reintentara
+
+    def test_estados(self):
+        con = reels.db()
+        self.rq.add_links(con, "https://www.instagram.com/reel/AAAAAAAAAAA/")
+        row = con.execute("SELECT * FROM reels").fetchone()
+        self.assertEqual(self.rq.state_of(row, False), "en cola")
+        self.assertEqual(self.rq.state_of(row, True), "listo")

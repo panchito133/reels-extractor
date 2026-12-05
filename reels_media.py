@@ -91,6 +91,9 @@ def _now():
 def _candidates(con, args):
     rows = con.execute("""SELECT * FROM reels WHERE kind='reel' AND COALESCE(transcript,'')=''
                           AND COALESCE(audio_status,'') IN ('','transient') AND COALESCE(audio_tries,0) < 3""").fetchall()
+    codes = getattr(args, "codes", None)
+    if codes is not None:
+        rows = [r for r in rows if r["code"] in codes]
     if args.category:
         rows = [r for r in rows if r["category"] == args.category]
     if args.weak:
@@ -126,6 +129,7 @@ def cmd_audio(args):
     out = audio_dir()
     stats = {"ok": 0, "dead": 0, "not_video": 0, "transient": 0}
     consecutive = 0
+    blocked = False
     for i, r in enumerate(rows, 1):
         print(f"[{i}/{len(rows)}] {r['code']} ", end="", flush=True)
         p = run_ytdlp(r["url"], str(out / f"{r['code']}.%(ext)s"))
@@ -146,6 +150,7 @@ def cmd_audio(args):
                     (status if status != "blocked" else "", err, _now(), r["code"]))
         con.commit()
         if status == "blocked":
+            blocked = True
             print("-> BLOQUEO")
             print("\nINSTAGRAM HA PEDIDO LOGIN O TE LIMITA. Paro aqui para no empeorarlo.\n"
                   f"  Detalle: {err}\n"
@@ -179,6 +184,7 @@ def cmd_audio(args):
                 pause = RNG.uniform(args.sleep_min, args.sleep_max)
             SLEEP(pause)
     print(f"Resumen: {stats}")
+    return {**stats, "blocked": blocked}
 
 
 # ---------------- Transcripcion (faster-whisper, en tu PC) ----------------
@@ -194,7 +200,8 @@ def cmd_transcribe(args, model=None):
     con = reels.db()
     d = audio_dir()
     rows = [r for r in con.execute("SELECT * FROM reels WHERE audio_status='ok' ORDER BY saved_at DESC").fetchall()
-            if any(d.glob(f"{r['code']}.*"))]
+            if any(d.glob(f"{r['code']}.*"))
+            and (getattr(args, "codes", None) is None or r["code"] in args.codes)]
     if args.limit:
         rows = rows[:args.limit]
     if not rows:
@@ -273,6 +280,9 @@ def make_sheets(video, outdir, n_frames=12):
 def _frame_candidates(con, args):
     rows = con.execute("""SELECT * FROM reels WHERE kind='reel' AND COALESCE(transcript,'')='' AND audio_status='no_speech'
                           AND COALESCE(frames_status,'') IN ('','transient') AND COALESCE(frames_tries,0) < 3""").fetchall()
+    codes = getattr(args, "codes", None)
+    if codes is not None:
+        rows = [r for r in rows if r["code"] in codes]
     if args.category:
         rows = [r for r in rows if r["category"] == args.category]
     rows.sort(key=lambda r: (len(body_text(r)), r["saved_at"] or ""))
@@ -300,6 +310,7 @@ def cmd_frames(args):
         return
     stats = {"ok": 0, "dead": 0, "not_video": 0, "transient": 0}
     consecutive = 0
+    blocked = False
     for i, r in enumerate(rows, 1):
         print(f"[{i}/{len(rows)}] {r['code']} ", end="", flush=True)
         out = root / r["code"]
@@ -325,6 +336,7 @@ def cmd_frames(args):
                     (status if status != "blocked" else "", _now(), r["code"]))
         con.commit()
         if status == "blocked":
+            blocked = True
             print("-> BLOQUEO")
             print("\nINSTAGRAM HA PEDIDO LOGIN O TE LIMITA. Paro aqui para no empeorarlo.\n"
                   f"  Detalle: {err}\n"
@@ -353,6 +365,7 @@ def cmd_frames(args):
     print(f"Resumen: {stats}")
     if stats["ok"]:
         print("Siguiente: leer las laminas (frames --pending) y escribir las fichas.")
+    return {**stats, "blocked": blocked}
 
 
 def cmd_tanda(args):
