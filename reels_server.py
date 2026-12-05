@@ -30,6 +30,9 @@ def _fts_text(con, code):
     extra = [x[0] for x in con.execute("SELECT tag FROM tags WHERE code=?", (code,))]
     for sg in con.execute("SELECT collection, chat FROM sightings WHERE code=?", (code,)):
         extra += [sg["collection"], sg["chat"]]
+    fi = con.execute("SELECT what, use, tools, project FROM fichas WHERE code=?", (code,)).fetchone()
+    if fi:
+        extra += [fi["what"], fi["use"], fi["tools"], fi["project"]]
     parts = [r["caption"], r["note"], r["transcript"], r["hashtags"], r["uploader"], r["user_note"], r["category"]] + extra
     return reels._norm(" ".join(p for p in parts if p))
 
@@ -76,7 +79,15 @@ def _where(p):
         w.append("EXISTS (SELECT 1 FROM tags t WHERE t.code=r.code AND t.tag=?)"); args.append(p["tag"])
     if p.get("kind"):
         w.append("r.kind=?"); args.append(p["kind"])
+    if p.get("action"):
+        w.append("EXISTS (SELECT 1 FROM fichas f WHERE f.code=r.code AND f.action=?)"); args.append(p["action"])
+    if p.get("project"):
+        w.append("EXISTS (SELECT 1 FROM fichas f WHERE f.code=r.code AND f.project=?)"); args.append(p["project"])
     view = p.get("view", "all")
+    if view == "useful":
+        w.append(USEFUL)
+    elif view == "mine":
+        w.append("EXISTS (SELECT 1 FROM fichas f WHERE f.code=r.code AND f.project!='' AND f.action!='nada')")
     if view == "fav":
         w.append("r.favorite=1")
     elif view == "unseen":
@@ -86,7 +97,10 @@ def _where(p):
     return " AND ".join(w), args
 
 
+USEFUL = "EXISTS (SELECT 1 FROM fichas f WHERE f.code=r.code AND f.action!='nada' AND f.value>=1)"
+
 ORDER = {
+    "value": "COALESCE((SELECT value FROM fichas f WHERE f.code=r.code),0) DESC, r.saved_at DESC",
     "saved": "r.saved_at DESC, r.code",
     "conf": "r.confidence ASC, r.saved_at DESC",
     "uploader": "r.uploader COLLATE NOCASE, r.saved_at DESC",
@@ -124,8 +138,12 @@ def _item(con, r):
         if label and (kind, label) not in seen_labels:
             seen_labels.add((kind, label))
             apar.append({"kind": kind, "label": label})
+    fi = con.execute("SELECT what, use, action, tools, project, value FROM fichas WHERE code=?", (code,)).fetchone()
+    ficha = None if fi is None else {
+        "what": fi["what"], "use": fi["use"], "action": fi["action"], "project": fi["project"], "value": fi["value"],
+        "tools": [t.strip() for t in (fi["tools"] or "").split(",") if t.strip()]}
     return {
-        "code": code, "url": r["url"], "kind": r["kind"], "uploader": r["uploader"] or "",
+        "ficha": ficha, "code": code, "url": r["url"], "kind": r["kind"], "uploader": r["uploader"] or "",
         "caption": r["caption"] or "", "note": r["note"] or "", "hashtags": r["hashtags"] or "",
         "saved_at": r["saved_at"] or "", "category": r["category"] or "Otros",
         "manual": bool(r["category_manual"]), "confidence": r["confidence"] or 0,
@@ -148,6 +166,10 @@ def meta(con):
         "sources": q("SELECT source, COUNT(DISTINCT code) FROM sightings WHERE source!='' GROUP BY 1 ORDER BY 2 DESC"),
         "tags": q("SELECT tag, COUNT(*) FROM tags GROUP BY 1 ORDER BY 2 DESC LIMIT 80"),
         "review": con.execute("SELECT COUNT(*) FROM reels WHERE COALESCE(category_manual,'')='' AND (category='Otros' OR confidence<0.5)").fetchone()[0],
+        "useful": con.execute("SELECT COUNT(*) FROM reels r WHERE " + USEFUL).fetchone()[0],
+        "mine": con.execute("SELECT COUNT(*) FROM fichas WHERE project!='' AND action!='nada'").fetchone()[0],
+        "projects": q("SELECT project, COUNT(*) FROM fichas WHERE project!='' AND action!='nada' GROUP BY 1 ORDER BY 2 DESC"),
+        "actions": q("SELECT action, COUNT(*) FROM fichas WHERE action!='' GROUP BY 1 ORDER BY 2 DESC"),
         "favorites": con.execute("SELECT COUNT(*) FROM reels WHERE favorite=1").fetchone()[0],
         "unseen": con.execute("SELECT COUNT(*) FROM reels WHERE COALESCE(seen,0)=0").fetchone()[0],
     }

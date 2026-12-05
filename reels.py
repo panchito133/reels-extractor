@@ -893,6 +893,79 @@ document.querySelectorAll('.card').forEach(c=>c.style.display=(c.dataset.s.inclu
     print(f"Listo: {HERE / 'report.html'} y {HERE / 'reels.csv'} ({len(rows)} reels)")
 
 
+ACTIONS = ("probar", "leer", "inspiracion", "referencia", "nada")
+
+
+def _body(r):
+    t = r["caption"] or r["note"] or ""
+    return re.sub(r"\s+", " ", re.sub(r"#\w+|@\w+|https?://\S+", " ", t)).strip()
+
+
+def cmd_fichas(args):
+    """Fichas = el resumen util de cada reel (que es, para que sirve, que hacer, herramientas, proyecto)."""
+    import reels_media
+    con = db()
+    if args.stats:
+        for a, n, v in con.execute("SELECT action, COUNT(*), ROUND(AVG(value),1) FROM fichas GROUP BY 1 ORDER BY 2 DESC"):
+            print(f"  {a or '(sin accion)'}: {n}  (valor medio {v})")
+        print(f"  {con.execute('SELECT COUNT(*) FROM fichas').fetchone()[0]} fichas de {con.execute('SELECT COUNT(*) FROM reels').fetchone()[0]} reels")
+        for p, n in con.execute("SELECT project, COUNT(*) FROM fichas WHERE project!='' GROUP BY 1 ORDER BY 2 DESC"):
+            print(f"  proyecto {p}: {n}")
+        return
+    if args.import_file:
+        ok = bad = 0
+        for ln, line in enumerate(Path(args.import_file).read_text(encoding="utf-8").splitlines(), 1):
+            if not line.strip():
+                continue
+            try:
+                d = json.loads(line)
+                code = d["code"]
+                row = con.execute("SELECT transcript FROM reels WHERE code=?", (code,)).fetchone()
+                if row is None:
+                    raise ValueError("reel inexistente")
+                action = d.get("action", "")
+                if action not in ACTIONS:
+                    raise ValueError(f"accion invalida '{action}'")
+                value = int(d.get("value", 0))
+                if not 0 <= value <= 3:
+                    raise ValueError("value debe ser 0-3")
+                tools = d.get("tools", [])
+                tools = ", ".join(tools) if isinstance(tools, list) else str(tools)
+                con.execute("""INSERT OR REPLACE INTO fichas (code,what,use,action,tools,project,value,src,made_at)
+                               VALUES (?,?,?,?,?,?,?,?,?)""",
+                            (code, str(d.get("what", ""))[:240], str(d.get("use", ""))[:240], action, tools[:200],
+                             str(d.get("project", ""))[:30], value, "transcript" if row["transcript"] else "caption",
+                             datetime.now().strftime("%Y-%m-%d %H:%M")))
+                ok += 1
+            except Exception as e:
+                bad += 1
+                print(f"  linea {ln}: {e}")
+        con.commit()
+        print(f"Fichas importadas: {ok} | con error: {bad}")
+        return
+    # listar pendientes (para leerlos y resumirlos). Los vacios o ganchos sin voz se marcan 'nada' solos.
+    rows = con.execute("""SELECT r.* FROM reels r LEFT JOIN fichas f ON f.code=r.code
+                          WHERE f.code IS NULL OR (COALESCE(r.transcript,'')!='' AND f.src!='transcript')""").fetchall()
+    pend = []
+    for r in rows:
+        if not r["transcript"] and (len(_body(r)) < 15 or reels_media.LEAD_RE.search(r["caption"] or r["note"] or "")) and len(_body(r)) < 60:
+            con.execute("""INSERT OR REPLACE INTO fichas (code,what,use,action,value,src,made_at) VALUES (?,?,?,?,?,?,?)""",
+                        (r["code"], "(sin contenido en el caption: gancho o vacio)", "", "nada", 0, "caption",
+                         datetime.now().strftime("%Y-%m-%d %H:%M")))
+        else:
+            pend.append(r)
+    con.commit()
+    if args.category:
+        pend = [r for r in pend if r["category"] == args.category]
+    order = {"IA y programacion": 0}
+    pend.sort(key=lambda r: (order.get(r["category"], 1), r["category"], r["saved_at"] or ""))
+    print(f"{len(pend)} reels sin ficha (se muestran {min(args.limit, len(pend))})")
+    for r in pend[:args.limit]:
+        tags = " ".join((r["hashtags"] or "").split()[:8]) if len(_body(r)) < 40 else ""
+        voz = f" || VOZ: {r['transcript'][:600]}" if r["transcript"] else ""
+        print(f"{r['code']} | {r['category']} | @{r['uploader'] or '-'} | {_body(r)[:args.chars]} {tags}{voz}")
+
+
 def cmd_audio(args):
     import reels_media
     reels_media.cmd_audio(args)
@@ -973,6 +1046,14 @@ def main():
     p.add_argument("--dry-run", action="store_true", help="mostrar que se bajaria, sin tocar la red")
     p.add_argument("--status", action="store_true", help="ver el estado de lo bajado")
     p.set_defaults(fn=cmd_audio)
+
+    p = sub.add_parser("fichas", help="fichas de cada reel: listar pendientes, importar (--import) o ver estadisticas")
+    p.add_argument("--import", dest="import_file", help="archivo .jsonl con una ficha por linea")
+    p.add_argument("--stats", action="store_true")
+    p.add_argument("--category")
+    p.add_argument("--limit", type=int, default=40)
+    p.add_argument("--chars", type=int, default=380, help="caracteres de caption a mostrar")
+    p.set_defaults(fn=cmd_fichas)
 
     p = sub.add_parser("transcribe", help="transcribir en tu PC los audios bajados (faster-whisper, CPU)")
     p.add_argument("--model", default="base", help="base (defecto, ligero) | small (mejor, mas lento)")

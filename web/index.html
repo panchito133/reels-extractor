@@ -42,6 +42,11 @@ mark{background:#ffe27a;color:#111;border-radius:2px}
 .ap span{margin-right:.6rem}
 .fav.on{color:#d98a00;border-color:#d98a00}.sn.on{color:var(--ok);border-color:var(--ok)}
 textarea{width:100%;margin-top:.4rem;font:inherit;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:.4rem}
+.ficha{margin:.5rem 0}.ficha .what{font-size:1.02rem;margin-top:.3rem}.ficha .use{color:var(--ok);margin-top:.2rem}
+.ficha.nada{opacity:.7}.badge.proj{background:var(--accbg);color:var(--acc)}
+.act{font-size:.78rem;font-weight:700;padding:.1rem .5rem;border-radius:5px;background:var(--line)}
+.a-probar{background:var(--ok);color:#fff}.a-leer{background:var(--acc);color:#fff}.a-inspiracion{background:#8a5cd6;color:#fff}
+.text.sub{font-size:.85rem;color:var(--mute);max-height:3.2em}
 .hint{color:var(--mute);font-size:.8rem;text-align:center;margin:1rem}
 .empty-all{text-align:center;color:var(--mute);margin:3rem 0}
 </style>
@@ -56,8 +61,9 @@ textarea{width:100%;margin-top:.4rem;font:inherit;background:var(--card);color:v
   <div class="row">
     <select id="cat"></select>
     <select id="origin"></select>
-    <select id="sort"><option value="saved">Mas recientes</option><option value="conf">Menos seguros primero</option><option value="uploader">Por cuenta</option></select>
+    <select id="sort"><option value="value">Mas valiosos primero</option><option value="saved">Mas recientes</option><option value="conf">Menos seguros primero</option><option value="uploader">Por cuenta</option></select>
     <select id="tag"></select>
+    <select id="action"></select>
     <div class="stat" id="stat"></div>
   </div>
 </div></header>
@@ -68,7 +74,7 @@ textarea{width:100%;margin-top:.4rem;font:inherit;background:var(--card);color:v
 </main>
 <script>
 const $ = s => document.querySelector(s);
-const S = {q:'', cat:'', origin:'', sort:'saved', tag:'', view:'all', page:0, items:[], total:0, sel:-1, meta:null};
+const S = {q:'', cat:'', origin:'', sort:'value', tag:'', action:'', view:'useful', page:0, items:[], total:0, sel:-1, meta:null};
 const SIZE = 40;
 let timer = null, reqId = 0;
 
@@ -83,6 +89,7 @@ const el = (tag, props={}, ...kids) => {
   kids.flat().forEach(k => e.append(k));
   return e;
 };
+const ACT = {probar:'Probar', leer:'Leer', inspiracion:'Inspiracion', referencia:'Guardar de referencia', nada:'Sin valor'};
 const words = () => (S.q.match(/[\p{L}\p{N}]+/gu) || []).filter(w => w.length > 1);
 function hl(text) {  // texto -> nodos con <mark>, sin innerHTML (el texto viene de Instagram)
   const w = words();
@@ -93,7 +100,7 @@ function hl(text) {  // texto -> nodos con <mark>, sin innerHTML (el texto viene
 
 async function loadMeta() {
   const m = S.meta = await api('/api/meta');
-  const views = [['all','Todos',m.total],['review','Por revisar',m.review],['fav','Favoritos',m.favorites],['unseen','Sin ver',m.unseen]];
+  const views = [['useful','Lo util',m.useful],['mine','Para mi proyecto',m.mine],['all','Todos',m.total],['review','Por revisar',m.review],['fav','Favoritos',m.favorites],['unseen','Sin ver',m.unseen]];
   $('#views').replaceChildren(...views.map(([v, label, n]) => {
     const b = el('button', {className:'chip' + (S.view === v ? ' on' : '')}, label, el('span', {className:'count', textContent:n}));
     b.onclick = () => { S.view = v; S.page = 0; refresh(); };
@@ -108,6 +115,7 @@ async function loadMeta() {
     ...m.sources.map(s => ['src:' + s.name, `${s.name} (${s.count})`]),
     ...m.collections.map(c => ['col:' + c.name, `Coleccion: ${c.name} (${c.count})`]),
     ...m.chats.map(c => ['chat:' + c.name, `Chat: ${c.name} (${c.count})`])], S.origin);
+  fill($('#action'), 'Cualquier accion', m.actions.map(a => [a.name, `${ACT[a.name] || a.name} (${a.count})`]), S.action);
   fill($('#tag'), 'Todas las etiquetas', m.tags.map(t => [t.name, `${t.name} (${t.count})`]), S.tag);
   $('#stat').textContent = `${m.manual} corregidos a mano · ` + (m.nb_ready
     ? 'el clasificador aprende de ellos' : `faltan ${Math.max(0, m.nb_min - m.manual)} para que aprenda`);
@@ -115,7 +123,7 @@ async function loadMeta() {
 
 async function load(append) {
   const id = ++reqId;
-  const p = new URLSearchParams({q:S.q, cat:S.cat, origin:S.origin, sort:S.sort, tag:S.tag, view:S.view, page:S.page, size:SIZE});
+  const p = new URLSearchParams({q:S.q, cat:S.cat, origin:S.origin, sort:S.sort, tag:S.tag, action:S.action, view:S.view, page:S.page, size:SIZE});
   const r = await api('/api/reels?' + p);
   if (id !== reqId) return;  // llego tarde: otra busqueda mas nueva ya esta en marcha
   S.total = r.total;
@@ -146,8 +154,18 @@ function card(it, idx) {
     el('span', {className:'who'}, el('a', {href:it.url, target:'_blank', rel:'noopener', textContent:'@' + (it.uploader || 'desconocido')})),
     ...(it.kind !== 'reel' ? [el('span', {className:'badge', textContent:'publicacion (no video)'})] : []),
     el('span', {className:'date', textContent:it.saved_at}));
+  const f = it.ficha;
+  const fich = !f ? null : el('div', {className:'ficha' + (f.action === 'nada' ? ' nada' : '')},
+    el('div', {className:'bar'},
+      el('span', {className:'act a-' + f.action, textContent:ACT[f.action] || f.action}),
+      el('span', {className:'mini', title:'valor 0-3', textContent:'★'.repeat(f.value) + '☆'.repeat(3 - f.value)}),
+      ...(f.project ? [el('span', {className:'badge proj', textContent:'Proyecto ' + f.project})] : []),
+      ...f.tools.map(t => el('span', {className:'badge', textContent:t}))),
+    el('div', {className:'what'}, ...hl(f.what)),
+    ...(f.use ? [el('div', {className:'use', textContent:'→ ' + f.use})] : []));
   const body = it.caption || it.note;
-  const text = el('div', {className:'text' + (body ? '' : ' empty')}, ...(body ? hl(body) : [document.createTextNode('(sin descripcion en el export)')]));
+  const text = el('div', {className:'text' + (body ? '' : ' empty') + (f ? ' sub' : '')}, ...(body ? hl(body) : [document.createTextNode('(sin descripcion en el export)')]));
+  if (f) text.title = 'descripcion original (clic para ver todo)';
   if (body) text.onclick = () => text.classList.toggle('open');
 
   const sel = el('select', {className:'cat' + (it.manual ? ' manual' : '') + (!it.manual && it.confidence < 0.5 ? ' low' : ''),
@@ -167,7 +185,9 @@ function card(it, idx) {
       onclick:() => { S.tag = t; S.page = 0; refresh(); }, ondblclick:() => save(it, {tags:it.tags.filter(x => x !== t)})})));
   const ap = el('div', {className:'ap'}, ...it.apariciones.map(a =>
     el('span', {textContent:({coleccion:'📁 ', chat:'💬 ', guardados:'🔖 '}[a.kind] || '') + a.label})));
-  c.append(head, text, bar);
+  c.append(head);
+  if (fich) c.append(fich);
+  c.append(text, bar);
   if (it.tags.length) c.append(tags);
   if (it.apariciones.length) c.append(ap);
   if (it.user_note) c.append(el('div', {className:'mini', style:'margin-top:.4rem', textContent:'📝 ' + it.user_note}));
@@ -218,7 +238,7 @@ document.addEventListener('keydown', e => {
 });
 
 $('#q').oninput = e => { clearTimeout(timer); timer = setTimeout(() => { S.q = e.target.value; S.page = 0; S.sel = -1; load(false); }, 150); };
-for (const k of ['cat', 'origin', 'sort', 'tag']) $('#' + k).onchange = e => { S[k] = e.target.value; S.page = 0; refresh(); };
+for (const k of ['cat', 'origin', 'sort', 'tag', 'action']) $('#' + k).onchange = e => { S[k] = e.target.value; S.page = 0; refresh(); };
 refresh();
 </script>
 </body>

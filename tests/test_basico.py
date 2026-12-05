@@ -448,6 +448,22 @@ class TestServidor(unittest.TestCase):
         with self.assertRaises(self.rs.BadRequest):
             self.rs.update_reel(self.con, "NOEXISTE", {"seen": True})
 
+    def test_fichas_en_busqueda_y_vistas(self):
+        self.con.execute("INSERT INTO fichas (code,what,use,action,tools,project,value) VALUES (?,?,?,?,?,?,?)",
+                         ("A0000000001", "Plugin para detallar partes", "Mejora tus modelos", "probar", "Blender, Roblox Studio", "Roblox", 2))
+        self.con.execute("INSERT INTO fichas (code,what,action,value) VALUES (?,?,?,?)", ("A0000000002", "Humor", "nada", 0))
+        self.con.commit()
+        self.rs.fts_rebuild(self.con)
+        self.assertEqual(self.rs.search(self.con, {"q": "plugin detallar"})["total"], 1)   # el texto de la ficha es buscable
+        u = self.rs.search(self.con, {"view": "useful"})
+        self.assertEqual([i["code"] for i in u["items"]], ["A0000000001"])
+        self.assertEqual(u["items"][0]["ficha"]["tools"], ["Blender", "Roblox Studio"])
+        self.assertEqual(self.rs.search(self.con, {"view": "mine"})["total"], 1)
+        self.assertEqual(self.rs.search(self.con, {"action": "nada"})["total"], 1)
+        self.assertEqual(self.rs.search(self.con, {"sort": "value"})["items"][0]["code"], "A0000000001")
+        m = self.rs.meta(self.con)
+        self.assertEqual((m["useful"], m["mine"]), (1, 1))
+
     def test_rendimiento_1000_reels_menos_de_200ms(self):
         import time
         for i in range(1000):
