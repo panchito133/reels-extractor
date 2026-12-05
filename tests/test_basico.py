@@ -303,6 +303,18 @@ class TestClasificadorNuevo(unittest.TestCase):
         # palabras ambiguas que ya no cuentan: salsa, switch, auto, tips
         self.assertEqual(reels.classify(caption="salsa switch auto tips"), "Otros")
 
+    def test_roblox_y_gamedev_van_a_ia_y_programacion(self):
+        ia = "IA y programacion"
+        self.assertEqual(reels.classify("#roblox #robloxdev", "Detailing Part Plugin (Showcase)"), ia)
+        self.assertEqual(reels.classify("#roblox #gaming", "gameplay con amigos"), ia)   # Roblox gana siempre
+        self.assertEqual(reels.classify("#gamedev #godot", "mi devlog de esta semana"), ia)
+        self.assertEqual(reels.classify("#minecraft", "gameplay de minecraft en steam"), "Gaming")  # jugar sigue siendo Gaming
+
+    def test_peso_en_categorias_json(self):
+        (reels.HERE / "categorias.json").write_text(json.dumps({"A": ["foo^5"], "B": ["bar", "bar2"]}), encoding="utf-8")
+        reels._CAT_RE = None
+        self.assertEqual(reels.classify(caption="foo bar bar2 bar"), "A")  # 5*2=10 contra 3*2=6
+
     def test_estudios_sin_falsos_positivos(self):
         self.assertEqual(reels.classify("#studygram #studytips", "The best note-taking method for exams"), "Estudios")
         # 'exam*' como prefijo habria casado con "example"

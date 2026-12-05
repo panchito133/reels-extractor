@@ -100,6 +100,8 @@ def db():
 # ---------------- Clasificacion: reglas + Naive Bayes que aprende de tus correcciones ----------------
 # Las categorias viven en categorias.json (junto al programa) si existe; si no, estas. Palabras sin
 # acentos y en minusculas; una que termina en * es prefijo ("entren*" casa con entrena, entrenar...).
+# Pesos: "palabra^6" = cada aparicion cuenta 6 veces. Roblox y desarrollo de juegos van a IA y programacion
+# (proyecto de desarrollo propio), no a Gaming: Gaming es solo para jugar.
 # Evitadas a proposito las palabras ambiguas (salsa, switch, auto, car, tips, visa, unity...).
 DEFAULT_CATEGORIES = {
     "IA y programacion": [
@@ -107,7 +109,10 @@ DEFAULT_CATEGORIES = {
         "llm*", "openai", "anthropic", "prompt*", "agente*", "agent*", "cursor", "github", "repo", "repos",
         "python", "javascript", "typescript", "coding", "codigo", "programacion", "programming", "developer*",
         "desarrollador*", "open source", "opensource", "api", "automatizacion*", "automation", "no code",
-        "nocode", "n8n", "vibe coding", "vibecod*", "claudecode", "aicoding", "software", "saas", "mcp", "midjourney",
+        "nocode", "n8n",
+        "roblox*^6", "robux^6", "luau^4", "gamedev*^4", "game dev*^4", "game development^4", "indie dev*^4",
+        "indie game*^4", "desarrollo de juegos^4", "desarrollo de videojuegos^4", "devlog^4", "godot^4",
+        "unreal engine^4", "unity engine^4", "unity3d^4", "game design*^3", "vibe coding", "vibecod*", "claudecode", "aicoding", "software", "saas", "mcp", "midjourney",
         "automatiz*", "github"],
     "Fe y religion": [
         "jesus", "cristo", "christ*", "cristian*", "catolic*", "catholic*", "dios", "god", "biblia", "bible",
@@ -139,8 +144,7 @@ DEFAULT_CATEGORIES = {
         "jardin", "garden*", "homestead*", "bricolaje", "herreria", "taller de"],
     "Gaming": [
         "gaming", "gamer", "videojuego*", "video game*", "steam", "playstation", "ps5", "xbox", "nintendo",
-        "fortnite", "minecraft", "roblox", "robux", "valorant", "cs2", "indie game*", "gameplay", "speedrun*",
-        "twitch", "devlog", "gamedev", "unreal", "godot"],
+        "fortnite", "minecraft", "valorant", "cs2", "gameplay", "speedrun*", "twitch"],
     "Diseno y video": [
         "diseno", "design*", "figma", "photoshop", "illustrator", "logo*", "tipografia", "typography",
         "branding", "edicion de video", "video editing", "premiere", "after effects", "capcut", "davinci",
@@ -192,18 +196,22 @@ def _norm(text):
 
 
 def _compile(cats=None):
+    """categoria -> [(regex, peso)]. 'palabra^6' hace que cada aparicion valga 6 veces (ej: 'roblox*^6')."""
     out = {}
     for cat, words in (cats or load_categories()).items():
-        pats = []
+        groups = {}
         for w in words:
             w = _norm(w)
+            m = re.fullmatch(r"(.*?)\^(\d+)", w)
+            weight = int(m.group(2)) if m else 1
+            w = m.group(1) if m else w
             if not w.strip():
                 continue
             pre = w.endswith("*")
             w = w.rstrip("*").strip()
-            pats.append(r"(?<!\w)" + re.escape(w) + (r"\w*" if pre else r"(?!\w)"))
-        if pats:
-            out[cat] = re.compile("|".join(pats))
+            groups.setdefault(weight, []).append(r"(?<!\w)" + re.escape(w) + (r"\w*" if pre else r"(?!\w)"))
+        if groups:
+            out[cat] = [(re.compile("|".join(p)), wt) for wt, p in sorted(groups.items())]
     return out
 
 
@@ -219,8 +227,8 @@ def rule_scores(hashtags="", caption="", transcript="", note="", chat=""):
     parts = [(_norm((hashtags or "").replace("#", " ")), 3), (_norm(caption), 2), (_norm(note), 2),
              (_norm(transcript), 1)]
     scores = {}
-    for cat, rx in _CAT_RE.items():
-        sc = sum(len(rx.findall(t)) * w for t, w in parts if t)
+    for cat, rxs in _CAT_RE.items():
+        sc = sum(len(rx.findall(t)) * w * kw for rx, kw in rxs for t, w in parts if t)
         if sc:
             scores[cat] = sc
     return scores
