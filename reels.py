@@ -32,7 +32,7 @@ DB_PATH = HERE / "reels.db"
 URL_RE = re.compile(r"https?://(?:www\.)?instagram\.com/(?:[\w.]+/)?(reels?|p|tv)/([\w-]+)", re.I)
 
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 
 def kind_of(url):
@@ -92,6 +92,19 @@ def db():
             if col not in cols:
                 con.execute(f"ALTER TABLE reels ADD COLUMN {col} {ddl}")
         con.execute("CREATE TABLE IF NOT EXISTS tags (code TEXT NOT NULL, tag TEXT NOT NULL, PRIMARY KEY (code, tag))")
+        con.execute("PRAGMA user_version=3")
+        con.commit()
+    if ver < 4:  # v4: audio/transcripcion (estado por reel) y fichas (el resumen util de cada reel)
+        cols = [r[1] for r in con.execute("PRAGMA table_info(reels)")]
+        for col, ddl in (("audio_status", "TEXT DEFAULT ''"), ("audio_error", "TEXT DEFAULT ''"),
+                         ("audio_tries", "INTEGER DEFAULT 0"), ("audio_last", "TEXT DEFAULT ''"),
+                         ("transcript_lang", "TEXT DEFAULT ''")):
+            if col not in cols:
+                con.execute(f"ALTER TABLE reels ADD COLUMN {col} {ddl}")
+        con.execute("""CREATE TABLE IF NOT EXISTS fichas (
+            code TEXT PRIMARY KEY, what TEXT DEFAULT '', use TEXT DEFAULT '', action TEXT DEFAULT '',
+            tools TEXT DEFAULT '', project TEXT DEFAULT '', value INTEGER DEFAULT 0,
+            src TEXT DEFAULT 'caption', made_at TEXT DEFAULT '')""")
         con.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
         con.commit()
     return con
@@ -795,6 +808,10 @@ def transcribe(url, args):
 
 
 def cmd_fetch(args):
+    if not getattr(args, "force_old", False):
+        sys.exit("El 'fetch' antiguo no tiene pausas ni freno y usa tu sesion de Instagram: no lo uses.\n"
+                 "Usa en su lugar:  python reels.py audio --help   y   python reels.py transcribe\n"
+                 "(sin sesion, con pausas y freno de emergencia). Para forzar el antiguo: fetch --force-old")
     con = db()
     q = "SELECT * FROM reels WHERE status != 'ok'" if not args.retry_all else "SELECT * FROM reels"
     rows = con.execute(q + (f" LIMIT {args.limit}" if args.limit else "")).fetchall()
@@ -876,6 +893,16 @@ document.querySelectorAll('.card').forEach(c=>c.style.display=(c.dataset.s.inclu
     print(f"Listo: {HERE / 'report.html'} y {HERE / 'reels.csv'} ({len(rows)} reels)")
 
 
+def cmd_audio(args):
+    import reels_media
+    reels_media.cmd_audio(args)
+
+
+def cmd_transcribe(args):
+    import reels_media
+    reels_media.cmd_transcribe(args)
+
+
 def cmd_serve(args):
     import reels_server
     reels_server.serve(port=args.port, open_browser=not args.no_browser)
@@ -930,7 +957,29 @@ def main():
     p.add_argument("--limit", type=int, default=0)
     p.add_argument("--retry-all", action="store_true")
     p.add_argument("--use-module", action="store_true", help="llamar yt-dlp como python -m yt_dlp")
+    p.add_argument("--force-old", action="store_true", help="OBSOLETO y arriesgado: usa 'audio' en su lugar")
     p.set_defaults(fn=cmd_fetch)
+
+    p = sub.add_parser("audio", help="bajar el AUDIO de los reels sin iniciar sesion, con pausas y freno")
+    p.add_argument("--limit", type=int, default=20, help="cuantos reels como maximo en esta tanda (defecto 20)")
+    p.add_argument("--category", help="solo esta categoria, ej: \"IA y programacion\"")
+    p.add_argument("--weak", action="store_true", help="solo reels cuyo caption no dice nada (gancho, vacio o corto)")
+    p.add_argument("--daily-cap", type=int, default=100, help="maximo de intentos al dia (defecto 100)")
+    p.add_argument("--sleep-min", type=float, default=8)
+    p.add_argument("--sleep-max", type=float, default=18)
+    p.add_argument("--batch", type=int, default=10, help="pausa larga cada N reels")
+    p.add_argument("--batch-pause-min", type=float, default=120)
+    p.add_argument("--batch-pause-max", type=float, default=240)
+    p.add_argument("--dry-run", action="store_true", help="mostrar que se bajaria, sin tocar la red")
+    p.add_argument("--status", action="store_true", help="ver el estado de lo bajado")
+    p.set_defaults(fn=cmd_audio)
+
+    p = sub.add_parser("transcribe", help="transcribir en tu PC los audios bajados (faster-whisper, CPU)")
+    p.add_argument("--model", default="base", help="base (defecto, ligero) | small (mejor, mas lento)")
+    p.add_argument("--beam", type=int, default=2)
+    p.add_argument("--limit", type=int, default=0)
+    p.add_argument("--keep-audio", action="store_true", help="no borrar el audio tras transcribirlo")
+    p.set_defaults(fn=cmd_transcribe)
 
     p = sub.add_parser("serve", help="abrir la interfaz local en el navegador (solo en tu PC)")
     p.add_argument("--port", type=int, default=8765)

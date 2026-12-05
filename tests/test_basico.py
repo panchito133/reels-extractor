@@ -506,3 +506,145 @@ class TestServidor(unittest.TestCase):
         finally:
             srv.shutdown()
             srv.server_close()
+
+
+class TestAudio(unittest.TestCase):
+    """El modulo de audio con un yt-dlp y un whisper FALSOS: no toca la red."""
+
+    def setUp(self):
+        import reels_media
+        self.rm = reels_media
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        root = Path(self.tmp.name)
+        reels.HERE = root
+        reels.DB_PATH = root / "reels.db"
+        reels._CAT_RE = None
+        self.sleeps = []
+        self.rm.SLEEP = self.sleeps.append
+        self.calls = []
+        self.script = {}                       # code -> (returncode, stderr)
+        self.rm.run_ytdlp = self.fake_ytdlp
+        self.con = reels.db()
+        for i in range(8):
+            c = f"R{i:010d}"
+            self.con.execute("INSERT INTO reels (code,url,kind,saved_at,caption,category) VALUES (?,?,?,?,?,?)",
+                             (c, f"https://www.instagram.com/reel/{c}/", "reel", f"2026-01-0{i + 1}", "Comment LINK and I'll send it", "IA y programacion"))
+        self.con.commit()
+
+    def tearDown(self):
+        self.con.close()
+        self.tmp.cleanup()
+
+    def fake_ytdlp(self, url, outtmpl):
+        import subprocess
+        code = url.rstrip("/").split("/")[-1]
+        self.calls.append(code)
+        rc, err = self.script.get(code, (0, ""))
+        if rc == 0:
+            Path(outtmpl.replace("%(ext)s", "m4a")).write_bytes(b"audio")
+        return subprocess.CompletedProcess([], rc, "", err)
+
+    def args(self, **kw):
+        d = dict(limit=20, category=None, weak=False, daily_cap=100, sleep_min=8, sleep_max=18, batch=10,
+                 batch_pause_min=120, batch_pause_max=240, dry_run=False, status=False)
+        d.update(kw)
+        return argparse.Namespace(**d)
+
+    def status(self, code):
+        return self.con.execute("SELECT audio_status FROM reels WHERE code=?", (code,)).fetchone()[0]
+
+    def test_clasifica_errores(self):
+        ce = self.rm.classify_error
+        self.assertEqual(ce("ERROR: Instagram sent an empty media response. Check if this post is accessible; login required"), "blocked")
+        self.assertEqual(ce("HTTP Error 429: Too Many Requests"), "blocked")
+        self.assertEqual(ce("ERROR: [Instagram] X: Video unavailable"), "dead")
+        self.assertEqual(ce("There is no video in this post"), "not_video")
+        self.assertEqual(ce("timeout: yt-dlp tardo mas de 150s"), "transient")
+
+    def test_baja_y_reanuda_sin_repetir(self):
+        self.rm.cmd_audio(self.args(limit=3))
+        self.assertEqual(len(self.calls), 3)
+        self.rm.cmd_audio(self.args(limit=3))
+        self.assertEqual(len(set(self.calls)), 6)          # los 3 ya bajados no se piden otra vez
+
+    def test_pausas_entre_peticiones_y_pausa_larga_por_lote(self):
+        self.rm.cmd_audio(self.args(limit=4, batch=2))
+        self.assertEqual(len(self.sleeps), 3)              # entre 4 reels hay 3 pausas
+        self.assertTrue(all(8 <= s <= 18 for s in (self.sleeps[0], self.sleeps[2])))
+        self.assertTrue(120 <= self.sleeps[1] <= 240)      # tras el reel 2: pausa larga
+
+    def test_bloqueo_frena_todo_y_no_marca_el_reel_como_muerto(self):
+        order = [r[0] for r in self.con.execute("SELECT code FROM reels ORDER BY length(caption), saved_at")]
+        self.script[order[1]] = (1, "ERROR: login required, rate-limit reached")
+        self.rm.cmd_audio(self.args())
+        self.assertEqual(len(self.calls), 2)               # se paro en el 2o: no insiste con el resto
+        self.assertEqual(self.status(order[1]), "")        # sigue pendiente: se podra reintentar
+        self.assertEqual(self.status(order[0]), "ok")
+
+    def test_reel_borrado_no_se_reintenta(self):
+        order = [r[0] for r in self.con.execute("SELECT code FROM reels ORDER BY length(caption), saved_at")]
+        self.script[order[0]] = (1, "ERROR: Video unavailable")
+        self.rm.cmd_audio(self.args(limit=2))
+        self.assertEqual(self.status(order[0]), "dead")
+        self.calls.clear()
+        self.rm.cmd_audio(self.args(limit=8))
+        self.assertNotIn(order[0], self.calls)
+
+    def test_tres_errores_temporales_pausan_y_cinco_abortan(self):
+        for c in [r[0] for r in self.con.execute("SELECT code FROM reels")]:
+            self.script[c] = (1, "timeout: yt-dlp tardo mas de 150s")
+        self.rm.cmd_audio(self.args())
+        self.assertEqual(len(self.calls), 5)               # aborta al 5o error seguido
+        self.assertIn(15 * 60, self.sleeps)                # y antes hizo la pausa de 15 min
+
+    def test_tope_diario(self):
+        self.rm.cmd_audio(self.args(daily_cap=2))
+        self.assertEqual(len(self.calls), 2)
+        self.rm.cmd_audio(self.args(daily_cap=2))
+        self.assertEqual(len(self.calls), 2)               # hoy ya no queda cupo
+
+    def test_dry_run_no_toca_la_red(self):
+        self.rm.cmd_audio(self.args(dry_run=True))
+        self.assertEqual(self.calls, [])
+
+    def test_filtros_weak_y_categoria(self):
+        self.con.execute("UPDATE reels SET caption='Una explicacion larga y util con muchos detalles concretos sobre como configurar la API paso a paso y por que' WHERE code='R0000000000'")
+        self.con.execute("UPDATE reels SET category='Comida' WHERE code='R0000000001'")
+        self.con.commit()
+        self.rm.cmd_audio(self.args(weak=True, category="IA y programacion"))
+        self.assertNotIn("R0000000000", self.calls)        # caption con contenido: no hace falta el audio
+        self.assertNotIn("R0000000001", self.calls)        # otra categoria
+        self.assertEqual(len(self.calls), 6)
+
+    def test_transcribe_guarda_texto_borra_audio_y_reclasifica(self):
+        self.rm.cmd_audio(self.args(limit=2))
+        done = sorted(self.calls)
+
+        class Seg:
+            def __init__(self, t): self.text = t
+        class Info:
+            language = "es"
+        class FakeModel:
+            def transcribe(self, path, beam_size, vad_filter):
+                return [Seg("hoy vamos a hacer una receta de pasta"), Seg("con tomate y ingredientes frescos")], Info()
+        self.rm.cmd_transcribe(argparse.Namespace(model="base", beam=2, limit=0, keep_audio=False), model=FakeModel())
+        r = self.con.execute("SELECT * FROM reels WHERE code=?", (done[0],)).fetchone()
+        self.assertEqual((r["audio_status"], r["transcript_lang"]), ("done", "es"))
+        self.assertIn("receta de pasta", r["transcript"])
+        self.assertEqual(r["category"], "Comida")           # la transcripcion mejoro la categoria
+        self.assertEqual(list(self.rm.audio_dir().glob("*.m4a")), [])   # audio borrado
+
+    def test_transcribe_sin_voz(self):
+        self.rm.cmd_audio(self.args(limit=1))
+
+        class Info:
+            language = "en"
+        class Silent:
+            def transcribe(self, path, beam_size, vad_filter):
+                return [], Info()
+        self.rm.cmd_transcribe(argparse.Namespace(model="base", beam=2, limit=0, keep_audio=False), model=Silent())
+        self.assertEqual(self.con.execute("SELECT COUNT(*) FROM reels WHERE audio_status='no_speech'").fetchone()[0], 1)
+
+    def test_fetch_antiguo_esta_bloqueado(self):
+        with self.assertRaises(SystemExit):
+            reels.cmd_fetch(argparse.Namespace(force_old=False))
