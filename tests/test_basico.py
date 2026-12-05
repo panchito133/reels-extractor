@@ -298,20 +298,32 @@ class TestClasificadorNuevo(unittest.TestCase):
         return con
 
     def test_ia_y_fe_y_ambiguas(self):
-        self.assertEqual(reels.classify(caption="This Claude skill writes your python code with AI"), "IA y programacion")
+        self.assertEqual(reels.classify(caption="This Claude skill writes your python code with AI"), "IA y desarrollo")
         self.assertEqual(reels.classify("#catholic #jesus", "Pray the rosary"), "Fe y religion")
         # palabras ambiguas que ya no cuentan: salsa, switch, auto, tips
         self.assertEqual(reels.classify(caption="salsa switch auto tips"), "Otros")
 
+    def test_ia_y_negocio_separada_de_ia_y_desarrollo(self):
+        self.assertEqual(reels.classify("#sidehustle #ugc", "How I monetize my startup with AI, make money as a founder"), "IA y negocio")
+        self.assertEqual(reels.classify("#claudecode", "This repo writes python code with an agent"), "IA y desarrollo")
+
+    def test_migracion_v5_renombra_categorias(self):
+        c = reels.db()
+        c.execute("INSERT INTO reels (code,url,category,category_manual) VALUES ('Z1','u','IA y programacion','Negocios y marketing')")
+        c.execute("PRAGMA user_version=4"); c.commit(); c.close()
+        c = reels.db()
+        self.assertEqual(tuple(c.execute("SELECT category,category_manual FROM reels WHERE code='Z1'").fetchone()), ("IA y desarrollo", "IA y negocio"))
+        c.close()
+
     def test_roblox_y_gamedev_van_a_ia_y_programacion(self):
-        ia = "IA y programacion"
+        ia = "IA y desarrollo"
         self.assertEqual(reels.classify("#roblox #robloxdev", "Detailing Part Plugin (Showcase)"), ia)
         self.assertEqual(reels.classify("#roblox #gaming", "gameplay con amigos"), ia)   # Roblox gana siempre
         self.assertEqual(reels.classify("#gamedev #godot", "mi devlog de esta semana"), ia)
         self.assertEqual(reels.classify("#minecraft", "gameplay de minecraft en steam"), "Gaming")  # jugar sigue siendo Gaming
 
     def test_unity_blender_lua_a_ia_pero_la_licuadora_sigue_en_comida(self):
-        ia = "IA y programacion"
+        ia = "IA y desarrollo"
         self.assertEqual(reels.classify("#unity", "mi primer juego"), ia)
         self.assertEqual(reels.classify("#blender3d #blendertutorial", "How to model a chair in Blender"), ia)
         self.assertEqual(reels.classify(caption="Script en Lua para mi juego"), ia)
@@ -544,7 +556,7 @@ class TestAudio(unittest.TestCase):
         for i in range(8):
             c = f"R{i:010d}"
             self.con.execute("INSERT INTO reels (code,url,kind,saved_at,caption,category) VALUES (?,?,?,?,?,?)",
-                             (c, f"https://www.instagram.com/reel/{c}/", "reel", f"2026-01-0{i + 1}", "Comment LINK and I'll send it", "IA y programacion"))
+                             (c, f"https://www.instagram.com/reel/{c}/", "reel", f"2026-01-0{i + 1}", "Comment LINK and I'll send it", "IA y desarrollo"))
         self.con.commit()
 
     def tearDown(self):
@@ -627,7 +639,7 @@ class TestAudio(unittest.TestCase):
         self.con.execute("UPDATE reels SET caption='Una explicacion larga y util con muchos detalles concretos sobre como configurar la API paso a paso y por que' WHERE code='R0000000000'")
         self.con.execute("UPDATE reels SET category='Comida' WHERE code='R0000000001'")
         self.con.commit()
-        self.rm.cmd_audio(self.args(weak=True, category="IA y programacion"))
+        self.rm.cmd_audio(self.args(weak=True, category="IA y desarrollo"))
         self.assertNotIn("R0000000000", self.calls)        # caption con contenido: no hace falta el audio
         self.assertNotIn("R0000000001", self.calls)        # otra categoria
         self.assertEqual(len(self.calls), 6)

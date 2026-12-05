@@ -1,8 +1,8 @@
 """Audio y transcripcion de los reels, sin iniciar sesion y con frenos.
 
   python reels.py audio --status                        estado de lo bajado
-  python reels.py audio --category "IA y programacion" --weak --limit 20 --dry-run
-  python reels.py audio --category "IA y programacion" --weak --limit 20
+  python reels.py audio --category "IA y desarrollo" --weak --limit 20 --dry-run
+  python reels.py audio --category "IA y desarrollo" --weak --limit 20
   python reels.py transcribe                            transcribe en tu PC (faster-whisper, CPU)
 
 Reglas de seguridad (el export no toca Instagram; esto SI lo hace):

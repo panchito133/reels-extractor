@@ -32,7 +32,7 @@ DB_PATH = HERE / "reels.db"
 URL_RE = re.compile(r"https?://(?:www\.)?instagram\.com/(?:[\w.]+/)?(reels?|p|tv)/([\w-]+)", re.I)
 
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 
 def kind_of(url):
@@ -105,19 +105,24 @@ def db():
             code TEXT PRIMARY KEY, what TEXT DEFAULT '', use TEXT DEFAULT '', action TEXT DEFAULT '',
             tools TEXT DEFAULT '', project TEXT DEFAULT '', value INTEGER DEFAULT 0,
             src TEXT DEFAULT 'caption', made_at TEXT DEFAULT '')""")
-        con.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
         con.commit()
+    if ver < 5:  # v5: "IA y programacion" pasa a llamarse "IA y desarrollo" y "Negocios y marketing" pasa a "IA y negocio"
+        for col in ("category", "category_manual"):
+            con.execute(f"UPDATE reels SET {col}='IA y desarrollo' WHERE {col}='IA y programacion'")
+            con.execute(f"UPDATE reels SET {col}='IA y negocio' WHERE {col}='Negocios y marketing'")
+    con.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
+    con.commit()
     return con
 
 
 # ---------------- Clasificacion: reglas + Naive Bayes que aprende de tus correcciones ----------------
 # Las categorias viven en categorias.json (junto al programa) si existe; si no, estas. Palabras sin
 # acentos y en minusculas; una que termina en * es prefijo ("entren*" casa con entrena, entrenar...).
-# Pesos: "palabra^6" = cada aparicion cuenta 6 veces. Roblox y desarrollo de juegos van a IA y programacion
+# Pesos: "palabra^6" = cada aparicion cuenta 6 veces. Roblox y desarrollo de juegos van a IA y desarrollo
 # (proyecto de desarrollo propio), no a Gaming: Gaming es solo para jugar.
 # Evitadas a proposito las palabras ambiguas (salsa, switch, auto, car, tips, visa, unity...).
 DEFAULT_CATEGORIES = {
-    "IA y programacion": [
+    "IA y desarrollo": [
         "ai", "ia", "inteligencia artificial", "artificial intelligence", "claude", "chatgpt", "gpt", "gemini",
         "llm*", "openai", "anthropic", "prompt*", "agente*", "agent*", "cursor", "github", "repo", "repos",
         "python", "javascript", "typescript", "coding", "codigo", "programacion", "programming", "developer*",
@@ -127,18 +132,25 @@ DEFAULT_CATEGORIES = {
         "indie game*^4", "desarrollo de juegos^4", "desarrollo de videojuegos^4", "devlog^4", "godot^4",
         "unreal engine^4", "unity engine^4", "unity3d^4", "unity^3", "lua^4", "blender*^2", "game design*^3", "vibe coding", "vibecod*", "claudecode", "aicoding", "software", "saas", "mcp", "midjourney",
         "automatiz*", "github"],
+    "IA y negocio": [
+        "founder*", "fundador*", "startup*", "monetiz*^3", "make money^3", "side hustle^3", "sidehustle^3",
+        "ganar dinero^3", "ingresos^2", "income^2", "revenue^2", "mrr^3", "pitch*^3", "cliente*^2", "client*^2",
+        "ugc^3", "faceless^3", "idea de negocio^3", "business idea*^3", "marketing^2", "seo^2",
+        "anuncios^2", "outbound^3", "cold email^3", "lead*^2", "ventas^2", "sales^2", "ecommerce^2",
+        "dropshipping^3", "agency^2", "agencia^2", "producto digital^3", "digital product*^3", "app store^2",
+        "product hunt^3", "lanzar tu app^3", "hormozi^3", "steam page*^3", "wishlist*^3",
+        "marketing de juegos^4", "game marketing^4", "publisher*^3", "kickstarter^3", "crowdfunding^3",
+        "negocio*^2", "emprend*^2", "entrepreneur*^2", "freelanc*^2", "newsletter*^2",
+        "youtube automation^3", "creator economy^3", "contenido viral^2",
+        "marca personal", "personal brand", "money", "dinero", "finanzas", "finance", "invert*", "invest*",
+        "crypto*", "bitcoin", "seguidores", "followers", "creator*", "creador*", "audience", "audiencia",
+        "shopify", "profit*", "ingresos", "make money"],
     "Fe y religion": [
         "jesus", "cristo", "christ*", "cristian*", "catolic*", "catholic*", "dios", "god", "biblia", "bible",
         "oracion*", "orar", "pray*", "rosario", "rosary", "iglesia*", "church*", "santo*", "saint*", "virgen",
         "ortodox*", "orthodox", "fe", "faith", "espiritu*", "spirit*", "gospel", "evangelio*", "teolog*",
         "theolog*", "martir*", "martyr*", "sacramento*", "papa francisco", "vatican*", "biblical", "pastor",
         "mary", "inmaculada", "immaculate", "eucarist*", "eucharist*", "apostol*", "apostle*", "pope", "dogma*"],
-    "Negocios y marketing": [
-        "negocio*", "business", "emprend*", "entrepreneur*", "startup", "startups", "marketing", "ventas", "sales",
-        "ingresos", "income", "side hustle", "dropshipping", "freelance*", "agencia", "agency", "clientes",
-        "clients", "marca personal", "personal brand", "growth", "leads", "monetiz*", "make money", "dinero",
-        "money", "finanzas", "finance", "invert*", "invest*", "crypto*", "bitcoin", "seguidores", "followers",
-        "creator*", "creador*", "audience", "audiencia", "ecommerce", "shopify", "revenue", "profit*"],
     "Comida": [
         "receta*", "recipe*", "rezept*", "cocin*", "cook*", "ingrediente*", "ingredient*", "hornear", "bake",
         "baking", "airfryer", "air fryer", "desayuno", "almuerzo", "dinner", "breakfast", "meal prep",
@@ -957,7 +969,7 @@ def cmd_fichas(args):
     con.commit()
     if args.category:
         pend = [r for r in pend if r["category"] == args.category]
-    order = {"IA y programacion": 0}
+    order = {"IA y desarrollo": 0}
     pend.sort(key=lambda r: (order.get(r["category"], 1), r["category"], r["saved_at"] or ""))
     print(f"{len(pend)} reels sin ficha (se muestran {min(args.limit, len(pend))})")
     for r in pend[:args.limit]:
@@ -1035,7 +1047,7 @@ def main():
 
     p = sub.add_parser("audio", help="bajar el AUDIO de los reels sin iniciar sesion, con pausas y freno")
     p.add_argument("--limit", type=int, default=20, help="cuantos reels como maximo en esta tanda (defecto 20)")
-    p.add_argument("--category", help="solo esta categoria, ej: \"IA y programacion\"")
+    p.add_argument("--category", help="solo esta categoria, ej: \"IA y desarrollo\"")
     p.add_argument("--weak", action="store_true", help="solo reels cuyo caption no dice nada (gancho, vacio o corto)")
     p.add_argument("--daily-cap", type=int, default=100, help="maximo de intentos al dia (defecto 100)")
     p.add_argument("--sleep-min", type=float, default=8)
