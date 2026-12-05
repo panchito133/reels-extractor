@@ -52,8 +52,17 @@ textarea{width:100%;margin-top:.4rem;font:inherit;background:var(--card);color:v
 .toolpanel:not(:empty){margin:.4rem 0;padding:.5rem .7rem;background:var(--bg);border:1px solid var(--line);border-radius:8px}
 .toolpanel .tname{font-weight:600}.toolpanel .tinfo{margin:.2rem 0;white-space:pre-wrap}.toolpanel a{color:var(--acc);overflow-wrap:anywhere}
 .tsb.on{font-weight:700}
+.sec{margin:1.4rem 0 .5rem;font-size:1.05rem}.sec .count{font-weight:400}
+.skill{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:.8rem 1rem;margin-bottom:.6rem}
+.skill .sh{display:flex;gap:.5rem;align-items:baseline;flex-wrap:wrap}.skill .sn2{font-weight:700;font-size:1.05rem}
+.skill .sinfo{margin:.3rem 0;white-space:pre-wrap}.skill a{color:var(--acc);overflow-wrap:anywhere}
+.skill .noinfo{color:var(--mute);font-style:italic}
+.skill details{margin-top:.5rem}.skill summary{cursor:pointer;color:var(--mute);font-size:.82rem;text-transform:uppercase;letter-spacing:.03em}
+.rl{margin:.3rem 0 0;padding-left:1.1rem;font-size:.86rem}.rl li{margin:.15rem 0}.rl .w{color:var(--mute)}
+details.fold{margin:.4rem 0}details.fold>summary{cursor:pointer;color:var(--mute);padding:.3rem 0}
 .hint{color:var(--mute);font-size:.8rem;text-align:center;margin:1rem}
 .empty-all{text-align:center;color:var(--mute);margin:3rem 0}
+body.skillsview #origin,body.skillsview #tag,body.skillsview #action{display:none}
 </style>
 </head>
 <body>
@@ -106,7 +115,7 @@ function hl(text) {  // texto -> nodos con <mark>, sin innerHTML (el texto viene
 
 async function loadMeta() {
   const m = S.meta = await api('/api/meta');
-  const views = [['useful','Lo util',m.useful],['mine','Para mi proyecto',m.mine],['all','Todos',m.total],['review','Por revisar',m.review],['fav','Favoritos',m.favorites],['unseen','Sin ver',m.unseen]];
+  const views = [['useful','Lo util',m.useful],['mine','Para mi proyecto',m.mine],['all','Todos',m.total],['review','Por revisar',m.review],['fav','Favoritos',m.favorites],['unseen','Sin ver',m.unseen],['skills','Skills',S.nskills]];
   $('#views').replaceChildren(...views.map(([v, label, n]) => {
     const b = el('button', {className:'chip' + (S.view === v ? ' on' : '')}, label, el('span', {className:'count', textContent:n}));
     b.onclick = () => { S.view = v; S.page = 0; refresh(); };
@@ -128,6 +137,8 @@ async function loadMeta() {
 }
 
 async function load(append) {
+  document.body.classList.toggle('skillsview', S.view === 'skills');
+  if (S.view === 'skills') return loadSkills();
   const id = ++reqId;
   const p = new URLSearchParams({q:S.q, cat:S.cat, origin:S.origin, sort:S.sort, tag:S.tag, action:S.action, toolstatus:S.toolstatus, view:S.view, page:S.page, size:SIZE});
   const r = await api('/api/reels?' + p);
@@ -137,6 +148,49 @@ async function load(append) {
   render();
 }
 const refresh = async () => { S.sel = -1; await loadMeta(); await load(false); };
+
+async function loadSkills() {
+  const id = ++reqId;
+  const r = await api('/api/skills');
+  if (id !== reqId) return;
+  S.skills = r.tools;
+  if (S.nskills !== r.tools.length) { S.nskills = r.tools.length; loadMeta(); }
+  renderSkills();
+}
+function skillCard(t) {
+  const set = async st => { await api('/api/tool/' + t.key, {status:t.status === st ? '' : st, name:t.name}); loadSkills(); };
+  const rl = el('ul', {className:'rl'}, ...t.reels.map(r => el('li', {},
+    el('a', {href:r.url, target:'_blank', rel:'noopener', textContent:'@' + (r.uploader || 'desconocido')}),
+    el('span', {className:'w', textContent:' — ' + r.what + (r.category !== t.category ? '  [' + r.category + ']' : '')}))));
+  return el('div', {className:'skill'},
+    el('div', {className:'sh'},
+      el('span', {className:'sn2', textContent:(t.status ? TS[t.status][1] + ' ' : '') + t.name}),
+      el('span', {className:'badge', textContent:t.count + (t.count === 1 ? ' reel' : ' reels')}),
+      ...(t.url ? [el('a', {href:t.url, target:'_blank', rel:'noopener', textContent:'↗ ' + t.url.replace('https://', '')})] : [])),
+    el('div', {className:'sinfo' + (t.info ? '' : ' noinfo'), textContent:t.info || 'Sin mas info todavia.'}),
+    el('div', {className:'bar'}, ...Object.entries(TS).map(([st, [lbl, ic]]) =>
+      el('button', {className:'tsb' + (t.status === st ? ' on ts-' + st : ''), textContent:ic + ' ' + lbl, onclick:() => set(st)}))),
+    el('details', t.count <= 3 ? {open:true} : {}, el('summary', {textContent:'Salio de estos reels (' + t.count + ')'}), rl));
+}
+function renderSkills() {
+  const w = words();
+  let ts = (S.skills || []).filter(t => (!S.toolstatus || t.status === S.toolstatus) && (!S.cat || t.category === S.cat) &&
+    w.every(x => (t.name + ' ' + t.info).toLowerCase().includes(x.toLowerCase())));
+  ts.sort(S.sort === 'uploader' ? (a, b) => a.name.localeCompare(b.name) : (a, b) => b.count - a.count || a.name.localeCompare(b.name));
+  const by = {};
+  ts.forEach(t => (by[t.category] = by[t.category] || []).push(t));
+  const cats = Object.keys(by).sort((a, b) => by[b].length - by[a].length);
+  const out = [];
+  for (const c of cats) {
+    const main = by[c].filter(t => !t.base && (t.info || t.url)), base = by[c].filter(t => t.base), none = by[c].filter(t => !t.base && !t.info && !t.url);
+    out.push(el('h2', {className:'sec'}, c, el('span', {className:'count', textContent:by[c].length})));
+    out.push(...main.map(skillCard));
+    if (base.length) out.push(el('details', {className:'fold'}, el('summary', {textContent:'Plataformas base (' + base.length + ')'}), ...base.map(skillCard)));
+    if (none.length) out.push(el('details', {className:'fold'}, el('summary', {textContent:'Sin info todavia (' + none.length + ')'}), ...none.map(skillCard)));
+  }
+  $('#list').replaceChildren(...(out.length ? out : [el('div', {className:'empty-all', textContent:'No hay skills con estos filtros.'})]));
+  $('#more').replaceChildren(document.createTextNode(ts.length + ' herramientas, cada una una sola vez'));
+}
 
 function render() {
   const list = $('#list');
@@ -270,7 +324,7 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'o' && it) window.open(it.url, '_blank', 'noopener');
 });
 
-$('#q').oninput = e => { clearTimeout(timer); timer = setTimeout(() => { S.q = e.target.value; S.page = 0; S.sel = -1; load(false); }, 150); };
+$('#q').oninput = e => { clearTimeout(timer); timer = setTimeout(() => { S.q = e.target.value; S.page = 0; S.sel = -1; S.view === 'skills' ? renderSkills() : load(false); }, 150); };
 for (const k of ['cat', 'origin', 'sort', 'tag', 'action', 'toolstatus']) $('#' + k).onchange = e => { S[k] = e.target.value; S.page = 0; refresh(); };
 refresh();
 </script>

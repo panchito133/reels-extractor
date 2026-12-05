@@ -4,6 +4,7 @@
 
 Sin dependencias. Busqueda con SQLite FTS5 (sin acentos ni mayusculas). Todo queda en tu PC.
 """
+import collections
 import json
 import os
 import re
@@ -153,6 +154,41 @@ def update_tool(con, key, body):
     return {"key": key, "status": h["status"], "note": h["note"]}
 
 
+# Plataformas "base": aparecen en decenas de reels y harian ruido; van plegadas al final de cada categoria.
+BASE_TOOLS = {reels.tool_key(n) for n in (
+    "Claude Code", "Claude", "ChatGPT", "GitHub", "VS Code", "Windows", "Claude skills", "Claude skill",
+    "Claude Code skill", "Claude artifacts", "Claude plugins", "CLAUDE.md", "Agent Skills", "GitHub Copilot",
+    "Notion Plus", "JetBrains", "NVIDIA", "Autodesk", "Google AI Pro", "TikTok", "Gemini Canvas", "AI Studio")}
+
+
+def skills(con):
+    """Cada herramienta UNA vez, en la categoria donde mas se menciona, con los reels de donde salio."""
+    tools = {}
+    q = ("SELECT r.code, r.url, r.uploader, r.category, f.what, f.tools FROM fichas f JOIN reels r ON r.code=f.code "
+         "WHERE f.tools!='' ORDER BY r.saved_at DESC")
+    for r in con.execute(q):
+        seen = set()
+        for name in (r["tools"] or "").split(","):
+            name = name.strip()
+            k = reels.tool_key(name)
+            if not k or k in seen:
+                continue
+            seen.add(k)
+            t = tools.setdefault(k, {"name": name, "reels": []})
+            t["reels"].append({"code": r["code"], "url": r["url"], "uploader": r["uploader"] or "",
+                               "category": r["category"] or "Otros", "what": (r["what"] or "")[:160]})
+    out = []
+    for k, t in tools.items():
+        h = con.execute("SELECT name, url, info, status, note FROM herramientas WHERE key=?", (k,)).fetchone()
+        cats = collections.Counter(x["category"] for x in t["reels"])
+        out.append({"key": k, "name": (h["name"] if h and h["name"] else t["name"]),
+                    "url": h["url"] if h else "", "info": h["info"] if h else "",
+                    "status": h["status"] if h else "", "note": h["note"] if h else "",
+                    "category": cats.most_common(1)[0][0], "base": k in BASE_TOOLS,
+                    "count": len(t["reels"]), "reels": t["reels"]})
+    return {"tools": out}
+
+
 def _item(con, r):
     code = r["code"]
     seen_labels, apar = set(), []
@@ -267,6 +303,8 @@ class Handler(BaseHTTPRequestHandler):
             try:
                 if u.path == "/api/meta":
                     return self._send(200, meta(con))
+                if u.path == "/api/skills":
+                    return self._send(200, skills(con))
                 if u.path == "/api/reels":
                     p = {k: v[0] for k, v in parse_qs(u.query).items()}
                     return self._send(200, search(con, p))
