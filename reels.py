@@ -243,14 +243,14 @@ def _compile(cats=None):
 _CAT_RE = None
 
 
-def rule_scores(hashtags="", caption="", transcript="", note="", chat=""):
+def rule_scores(hashtags="", caption="", transcript="", note="", chat="", ficha=""):
     """Puntos por categoria. Hashtags x3, descripcion x2, nota del chat x2 (suele ser la descripcion), resto x1.
     El nombre del chat ya no cuenta: 'Trilogy' o un nombre propio no dicen nada del tema."""
     global _CAT_RE
     if _CAT_RE is None:
         _CAT_RE = _compile()
     parts = [(_norm((hashtags or "").replace("#", " ")), 3), (_norm(caption), 2), (_norm(note), 2),
-             (_norm(transcript), 1)]
+             (_norm(transcript), 1), (_norm(ficha), 2)]  # la ficha (resumen util del reel) ayuda cuando el caption es un gancho
     scores = {}
     for cat, rxs in _CAT_RE.items():
         sc = sum(len(rx.findall(t)) * w * kw for rx, kw in rxs for t, w in parts if t)
@@ -259,9 +259,17 @@ def rule_scores(hashtags="", caption="", transcript="", note="", chat=""):
     return scores
 
 
-def classify(hashtags="", caption="", transcript="", note="", chat=""):
+def classify(hashtags="", caption="", transcript="", note="", chat="", ficha=""):
     """Solo reglas: devuelve la categoria con mas puntos, o 'Otros'."""
-    return classify_rules(rule_scores(hashtags, caption, transcript, note, chat))[0]
+    return classify_rules(rule_scores(hashtags, caption, transcript, note, chat, ficha))[0]
+
+
+ROWS_SQL = ("SELECT r.*, TRIM(COALESCE(f.what,'') || ' ' || COALESCE(f.use,'') || ' ' || COALESCE(f.tools,'')) AS ficha "
+            "FROM reels r LEFT JOIN fichas f ON f.code=r.code")
+
+
+def _ficha(row):
+    return row["ficha"] if "ficha" in row.keys() else ""
 
 
 def classify_rules(scores):
@@ -285,7 +293,7 @@ dms dm""".split())
 
 def features(row):
     """Tokens del reel para Naive Bayes. La cuenta autora pesa x3 (si ya etiquetaste 2 reels de @x, el 3o sale igual)."""
-    text = " ".join(str(row[k] or "") for k in ("caption", "note", "transcript", "hashtags"))
+    text = " ".join(str(row[k] or "") for k in ("caption", "note", "transcript", "hashtags")) + " " + (_ficha(row) or "")
     toks = {t for t in re.findall(r"[#@a-z0-9_]{3,}", _norm(text)) if t not in STOP and not t.isdigit()}
     if row["uploader"]:
         toks |= {f"@{_norm(row['uploader'])}#{i}" for i in range(3)}
@@ -331,7 +339,7 @@ class NaiveBayes:
 
 def decide(row, nb=None):
     """(categoria, confianza). Reglas solas, o reglas + Naive Bayes si ya hay etiquetas suficientes."""
-    sc = rule_scores(row["hashtags"], row["caption"], row["transcript"], row["note"], row["chat"])
+    sc = rule_scores(row["hashtags"], row["caption"], row["transcript"], row["note"], row["chat"], _ficha(row))
     if nb is None or not nb.ready:
         return classify_rules(sc)
     p = nb.proba(features(row))
@@ -344,7 +352,7 @@ def decide(row, nb=None):
 def train_nb(con, exclude=()):
     nb = NaiveBayes()
     nb.fit((features(r), r["category_manual"]) for r in
-           con.execute("SELECT * FROM reels WHERE COALESCE(category_manual,'')!=''") if r["code"] not in exclude)
+           con.execute(ROWS_SQL + " WHERE COALESCE(r.category_manual,'')!=''") if r["code"] not in exclude)
     return nb
 
 
@@ -353,7 +361,7 @@ def reclassify(con, codes=None):
     global _CAT_RE
     _CAT_RE = None  # por si se edito categorias.json
     nb = train_nb(con)
-    q = "SELECT * FROM reels" + (f" WHERE code IN ({','.join('?' * len(codes))})" if codes else "")
+    q = ROWS_SQL + (f" WHERE r.code IN ({','.join('?' * len(codes))})" if codes else "")
     n = 0
     for r in con.execute(q, tuple(codes or ())).fetchall():
         cat, conf = decide(r, nb)
@@ -412,7 +420,7 @@ def cmd_review(args):
 def cmd_evaluate(args):
     """Validacion cruzada de 5 grupos sobre tus etiquetas manuales: acierto de reglas vs reglas + NB."""
     con = db()
-    rows = con.execute("SELECT * FROM reels WHERE COALESCE(category_manual,'')!='' ORDER BY code").fetchall()
+    rows = con.execute(ROWS_SQL + " WHERE COALESCE(r.category_manual,'')!='' ORDER BY r.code").fetchall()
     if len(rows) < NB_MIN_LABELS:
         sys.exit(f"Hay {len(rows)} etiquetas manuales; hacen falta al menos {NB_MIN_LABELS} (mejor 100). "
                  "Etiqueta con: python reels.py label \"Categoria\" <codigo|url> ...")

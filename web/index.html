@@ -40,7 +40,7 @@ mark{background:#ffe27a;color:#111;border-radius:2px}
 .tag{font-size:.8rem;padding:.1rem .5rem;border-radius:999px;background:var(--accbg);color:var(--acc);cursor:pointer;border:0}
 .ap{font-size:.78rem;color:var(--mute);margin-top:.35rem}
 .ap span{margin-right:.6rem}
-.fav.on{color:#d98a00;border-color:#d98a00}.sn.on{color:var(--ok);border-color:var(--ok)}
+.ok{color:var(--ok);border-color:var(--ok)}.fav.on{color:#d98a00;border-color:#d98a00}.sn.on{color:var(--ok);border-color:var(--ok)}
 textarea{width:100%;margin-top:.4rem;font:inherit;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:.4rem}
 .ficha{margin:.5rem 0}.ficha .what{font-size:1.02rem;margin-top:.3rem}.ficha .use{color:var(--ok);margin-top:.2rem}
 .ficha.nada{opacity:.7}.badge.proj{background:var(--accbg);color:var(--acc)}
@@ -70,7 +70,7 @@ textarea{width:100%;margin-top:.4rem;font:inherit;background:var(--card);color:v
 <main>
   <div id="list"></div>
   <div class="hint" id="more"></div>
-  <div class="hint">Atajos: j / k mover &nbsp; f favorito &nbsp; v visto &nbsp; o abrir en Instagram &nbsp; / buscar</div>
+  <div class="hint">Atajos: j / k mover &nbsp; f favorito &nbsp; v visto &nbsp; c confirmar categoria &nbsp; o abrir en Instagram &nbsp; / buscar</div>
 </main>
 <script>
 const $ = s => document.querySelector(s);
@@ -174,7 +174,9 @@ function card(it, idx) {
   sel.onchange = () => save(it, {category: sel.value});
   const bar = el('div', {className:'bar'}, sel);
   if (it.manual) bar.append(el('button', {textContent:'quitar correccion', className:'mini', title:'volver a la categoria automatica', onclick:() => save(it, {category:''})}));
-  else bar.append(el('span', {className:'mini', textContent:`auto · ${Math.round(it.confidence * 100)}%`}));
+  else bar.append(
+    el('span', {className:'mini', textContent:`auto · ${Math.round(it.confidence * 100)}%`}),
+    el('button', {className:'ok', textContent:'✓ confirmar', title:'la categoria es correcta (c); ayuda al clasificador a aprender', onclick:() => save(it, {category:it.category})}));
   bar.append(
     el('button', {className:'fav' + (it.favorite ? ' on' : ''), textContent:it.favorite ? '★ favorito' : '☆ favorito', onclick:() => save(it, {favorite:!it.favorite})}),
     el('button', {className:'sn' + (it.seen ? ' on' : ''), textContent:it.seen ? '✓ visto' : 'marcar visto', onclick:() => save(it, {seen:!it.seen})}),
@@ -234,6 +236,7 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'k') select(Math.max(S.sel - 1, 0));
   else if (e.key === 'f' && it) save(it, {favorite:!it.favorite});
   else if (e.key === 'v' && it) save(it, {seen:!it.seen});
+  else if (e.key === 'c' && it && !it.manual) { const i = S.sel; save(it, {category:it.category}).then(() => select(Math.min(i + 1, S.items.length - 1))); }
   else if (e.key === 'o' && it) window.open(it.url, '_blank', 'noopener');
 });
 
