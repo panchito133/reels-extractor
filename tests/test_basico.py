@@ -303,6 +303,11 @@ class TestClasificadorNuevo(unittest.TestCase):
         # palabras ambiguas que ya no cuentan: salsa, switch, auto, tips
         self.assertEqual(reels.classify(caption="salsa switch auto tips"), "Otros")
 
+    def test_estudios_sin_falsos_positivos(self):
+        self.assertEqual(reels.classify("#studygram #studytips", "The best note-taking method for exams"), "Estudios")
+        # 'exam*' como prefijo habria casado con "example"
+        self.assertEqual(reels.classify(caption="for example this nice trick"), "Otros")
+
     def test_nombre_del_chat_no_cuenta(self):
         self.assertEqual(reels.classify(chat="Gym Bros Trilogy", caption="hola"), "Otros")
 

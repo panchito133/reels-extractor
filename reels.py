@@ -152,6 +152,13 @@ DEFAULT_CATEGORIES = {
         "filosof*", "philosoph*", "fisica", "physics", "matematica*", "math", "universo", "universe",
         "astronom*", "libro*", "book*", "lectura", "reading", "estoic*", "stoic*", "unconscious*", "subconscious*",
         "inconsciente", "subconsciente", "cognitive", "cognitiv*", "mente", "memoria", "memory", "attention span"],
+    "Estudios": [
+        "estudi*", "study", "studying", "studygram", "studytips", "studyhacks", "student*", "estudiante*",
+        "universidad", "university", "college", "exam", "exams", "examen", "examenes", "flashcard*", "anki",
+        "active recall", "spaced repetition", "memoriz*", "note taking", "note-taking", "apuntes", "tesis",
+        "thesis", "med school", "medstudent*", "mcat", "nclex", "oposicion*", "pomodoro", "homework",
+        "beca", "becas", "scholarship*", "curso", "cursos", "course", "courses", "idioma*",
+        "language learning", "ingles"],
     "Humor": ["humor", "funny", "meme*", "chiste*", "joke*", "gracioso", "lol", "jaja*", "comedy", "comedia",
               "sketch", "parodia", "relatable", "fail", "prank*", "broma*"],
     "Viajes": ["viaj*", "travel*", "turismo", "tourist*", "hotel*", "vuelo*", "flight*", "itinerario",
