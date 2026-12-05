@@ -973,6 +973,7 @@ PROJECT_WORDS = {
                  "apuntes^3", "memoriz*^3", "active recall^4", "leer papers^3", "aprendizaje^2", "clase*^1", "lecciones^2"],
 }
 PROJECT_MIN = 3
+PROJECT_CATS = {"IA y desarrollo", "IA y negocio", "Estudios", "Ciencia y mente", "Diseno y video", "Otros"}
 _PROJ_RE = None
 
 
@@ -986,6 +987,8 @@ def project_scores(text):
 
 def project_for(text, category=""):
     """Proyecto mas probable para un texto, o '' si no hay evidencia suficiente."""
+    if category and category not in PROJECT_CATS:  # comida, fe, fitness... no son de ninguno de tus proyectos
+        return ""
     sc = {p: v for p, v in project_scores(text).items() if v >= PROJECT_MIN}
     if category == "Estudios":
         sc["Estudios"] = sc.get("Estudios", 0) + 4
