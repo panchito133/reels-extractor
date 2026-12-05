@@ -815,3 +815,34 @@ class TestAnadirPorEnlace(unittest.TestCase):
         row = con.execute("SELECT * FROM reels").fetchone()
         self.assertEqual(self.rq.state_of(row, False), "en cola")
         self.assertEqual(self.rq.state_of(row, True), "listo")
+
+
+class TestLote(unittest.TestCase):
+    def setUp(self):
+        import reels_lote
+        self.rl = reels_lote
+        self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        root = Path(self.tmp.name)
+        reels.HERE = root
+        reels.DB_PATH = root / "reels.db"
+        reels._CAT_RE = None
+        self.con = reels.db()
+        ins = "INSERT INTO reels (code,url,kind,source,saved_at,caption,category,transcript) VALUES (?,?,?,?,?,?,?,?)"
+        self.con.execute(ins, ("AAAAAAAAAAA", "u", "reel", "guardados", "2026-01-01", "x", "IA y negocio", "texto largo de la voz " * 5))
+        self.con.execute(ins, ("BBBBBBBBBBB", "u", "reel", "manual", "2026-01-02", "", "IA y negocio", "otra voz " * 10))
+        self.con.execute(ins, ("CCCCCCCCCCC", "u", "reel", "guardados", "2026-01-03", "Comment LINK and I'll send it", "IA y negocio", ""))
+        self.con.execute("INSERT INTO fichas (code,what,tools,action,value,src) VALUES ('AAAAAAAAAAA','a','Zzz Tool','probar',2,'transcript')")
+        self.con.commit()
+
+    def tearDown(self):
+        self.con.close()
+        self.tmp.cleanup()
+
+    def test_lote_pone_primero_los_manuales_y_salta_los_sin_contenido(self):
+        info = self.rl.build(self.con, 10)
+        self.assertEqual(info["batch"], 1)          # AAAA ya tiene ficha; CCCC es gancho vacio -> se marca 'nada' sola
+        md = Path(info["file"]).read_text(encoding="utf-8")
+        self.assertIn("## BBBBBBBBBBB", md)
+        self.assertNotIn("## CCCCCCCCCCC", md)
+        self.assertIn("Zzz Tool", md)                 # herramienta mencionada sin info
+        self.assertEqual(self.con.execute("SELECT action FROM fichas WHERE code='CCCCCCCCCCC'").fetchone()[0], "nada")

@@ -1097,6 +1097,25 @@ def cmd_tools(args):
         print(f"{r['status'] or '-':10} {r['name']:32} {r['url']}")
 
 
+def pending_fichas(con, category=None):
+    """Reels sin ficha (o con transcripcion nueva). Los vacios o ganchos sin voz se marcan 'nada' solos."""
+    import reels_media
+    rows = con.execute("""SELECT r.* FROM reels r LEFT JOIN fichas f ON f.code=r.code
+                          WHERE f.code IS NULL OR (COALESCE(r.transcript,'')!='' AND f.src!='transcript')""").fetchall()
+    pend = []
+    for r in rows:
+        if not r["transcript"] and (len(_body(r)) < 15 or reels_media.LEAD_RE.search(r["caption"] or r["note"] or "")) and len(_body(r)) < 60:
+            con.execute("""INSERT OR REPLACE INTO fichas (code,what,use,action,value,src,made_at) VALUES (?,?,?,?,?,?,?)""",
+                        (r["code"], "(sin contenido en el caption: gancho o vacio)", "", "nada", 0, "caption",
+                         datetime.now().strftime("%Y-%m-%d %H:%M")))
+        else:
+            pend.append(r)
+    con.commit()
+    if category:
+        pend = [r for r in pend if r["category"] == category]
+    return pend
+
+
 def cmd_fichas(args):
     """Fichas = el resumen util de cada reel (que es, para que sirve, que hacer, herramientas, proyecto)."""
     import reels_media
@@ -1145,19 +1164,7 @@ def cmd_fichas(args):
         print(f"Fichas importadas: {ok} | con error: {bad}")
         return
     # listar pendientes (para leerlos y resumirlos). Los vacios o ganchos sin voz se marcan 'nada' solos.
-    rows = con.execute("""SELECT r.* FROM reels r LEFT JOIN fichas f ON f.code=r.code
-                          WHERE f.code IS NULL OR (COALESCE(r.transcript,'')!='' AND f.src!='transcript')""").fetchall()
-    pend = []
-    for r in rows:
-        if not r["transcript"] and (len(_body(r)) < 15 or reels_media.LEAD_RE.search(r["caption"] or r["note"] or "")) and len(_body(r)) < 60:
-            con.execute("""INSERT OR REPLACE INTO fichas (code,what,use,action,value,src,made_at) VALUES (?,?,?,?,?,?,?)""",
-                        (r["code"], "(sin contenido en el caption: gancho o vacio)", "", "nada", 0, "caption",
-                         datetime.now().strftime("%Y-%m-%d %H:%M")))
-        else:
-            pend.append(r)
-    con.commit()
-    if args.category:
-        pend = [r for r in pend if r["category"] == args.category]
+    pend = pending_fichas(con, args.category)
     order = {"IA y desarrollo": 0}
     pend.sort(key=lambda r: (order.get(r["category"], 1), r["category"], r["saved_at"] or ""))
     print(f"{len(pend)} reels sin ficha (se muestran {min(args.limit, len(pend))})")
@@ -1185,6 +1192,11 @@ def cmd_frames(args):
 def cmd_tanda(args):
     import reels_media
     reels_media.cmd_tanda(args)
+
+
+def cmd_lote(args):
+    import reels_lote
+    reels_lote.cmd_lote(args)
 
 
 def cmd_add(args):
@@ -1296,6 +1308,11 @@ def main():
     p.add_argument("--no-process", action="store_true", help="solo registrar, sin descargar nada")
     p.add_argument("--batch", type=int, default=10)
     p.set_defaults(fn=cmd_add)
+
+    p = sub.add_parser("lote", help="preparar un lote de reels para que Claude Code escriba sus fichas (/fichas)")
+    p.add_argument("--limit", type=int, default=15, help="cuantos reels por lote (defecto 15)")
+    p.add_argument("--category")
+    p.set_defaults(fn=cmd_lote)
 
     p = sub.add_parser("tanda", help="tanda completa: audio -> transcribir (con voz) -> fotogramas (sin voz)")
     p.add_argument("--limit", type=int, default=6)

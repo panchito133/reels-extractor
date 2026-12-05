@@ -16,6 +16,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 import reels
+import reels_lote
 import reels_queue
 
 WEB = Path(__file__).parent / "web" / "index.html"
@@ -376,6 +377,11 @@ class Handler(BaseHTTPRequestHandler):
                         fts_update(con, a["code"])
                     reels_queue.WORKER.kick()
                     return self._send(200, {"added": added})
+                if u.path == "/api/lote":
+                    limit = body.get("limit", 15)
+                    if not isinstance(limit, int) or not 1 <= limit <= 50:
+                        raise BadRequest("limite invalido (1-50)")
+                    return self._send(200, reels_lote.build(con, limit))
                 if u.path == "/api/reclassify":
                     count, nb = reels.reclassify(con)
                     fts_rebuild(con)

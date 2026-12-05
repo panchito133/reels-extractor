@@ -75,7 +75,7 @@ body.skillsview #origin,body.skillsview #tag,body.skillsview #action{display:non
     <h1>Mis reels</h1>
     <input id="q" type="search" placeholder="Buscar en descripcion, cuenta, etiquetas, chats...   ( / )" autocomplete="off">
   </div>
-  <div class="addbox"><textarea id="addtxt" placeholder="Pegar enlaces de reels de Instagram (uno o varios) para anadirlos y procesarlos..."></textarea><button id="addbtn">Anadir</button></div>
+  <div class="addbox"><textarea id="addtxt" placeholder="Pegar enlaces de reels de Instagram (uno o varios) para anadirlos y procesarlos..."></textarea><button id="addbtn">Anadir</button><button id="lotebtn" title="Prepara las fichas pendientes para que Claude Code las escriba">Preparar fichas</button></div>
   <div class="qpanel" id="qpanel"></div>
   <div class="row" id="views"></div>
   <div class="row">
@@ -412,6 +412,17 @@ async function addLinks() {
   } catch (e) { alert('No se pudo anadir: ' + e.message); }
 }
 $('#addbtn').addEventListener('click', addLinks);
+$('#lotebtn').addEventListener('click', async () => {
+  try {
+    const r = await api('/api/lote', {limit: 15});
+    alert(r.batch ? 'Lote listo: ' + r.batch + ' reels (' + r.ready + ' en total esperan ficha' + (r.waiting ? ', ' + r.waiting + ' aun sin audio' : '') + ').
+
+Abre Claude Code en la carpeta del proyecto y escribe:  /fichas
+
+Cuando termine, pulsa recargar aqui.'
+                       : 'No hay reels listos para ficha' + (r.waiting ? ' (' + r.waiting + ' esperan que se baje su audio).' : '.'));
+  } catch (e) { alert('No se pudo preparar: ' + e.message); }
+});
 setInterval(() => { if (S.qpoll) loadQueue(); }, 8000);
 loadQueue();
 </script>
