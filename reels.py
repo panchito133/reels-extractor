@@ -933,7 +933,7 @@ def cmd_fichas(args):
                 tools = ", ".join(tools) if isinstance(tools, list) else str(tools)
                 con.execute("""INSERT OR REPLACE INTO fichas (code,what,use,action,tools,project,value,src,made_at)
                                VALUES (?,?,?,?,?,?,?,?,?)""",
-                            (code, str(d.get("what", ""))[:240], str(d.get("use", ""))[:240], action, tools[:200],
+                            (code, str(d.get("what", ""))[:900], str(d.get("use", ""))[:400], action, tools[:200],
                              str(d.get("project", ""))[:30], value, "transcript" if row["transcript"] else "caption",
                              datetime.now().strftime("%Y-%m-%d %H:%M")))
                 ok += 1
