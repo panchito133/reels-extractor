@@ -1,0 +1,12 @@
+# Datos personales (chats, nombres de amigos): NUNCA subir
+*.db
+*.csv
+report.html
+datos/
+cache/
+cookies*.txt
+instagram-*/
+*.zip
+# Python
+__pycache__/
+*.pyc
