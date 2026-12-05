@@ -112,7 +112,7 @@ DEFAULT_CATEGORIES = {
         "nocode", "n8n",
         "roblox*^6", "robux^6", "luau^4", "gamedev*^4", "game dev*^4", "game development^4", "indie dev*^4",
         "indie game*^4", "desarrollo de juegos^4", "desarrollo de videojuegos^4", "devlog^4", "godot^4",
-        "unreal engine^4", "unity engine^4", "unity3d^4", "game design*^3", "vibe coding", "vibecod*", "claudecode", "aicoding", "software", "saas", "mcp", "midjourney",
+        "unreal engine^4", "unity engine^4", "unity3d^4", "unity^3", "lua^4", "blender*^2", "game design*^3", "vibe coding", "vibecod*", "claudecode", "aicoding", "software", "saas", "mcp", "midjourney",
         "automatiz*", "github"],
     "Fe y religion": [
         "jesus", "cristo", "christ*", "cristian*", "catolic*", "catholic*", "dios", "god", "biblia", "bible",
@@ -148,7 +148,7 @@ DEFAULT_CATEGORIES = {
     "Diseno y video": [
         "diseno", "design*", "figma", "photoshop", "illustrator", "logo*", "tipografia", "typography",
         "branding", "edicion de video", "video editing", "premiere", "after effects", "capcut", "davinci",
-        "blender", "motion graphics", "filmmaking", "camara", "camera", "lightroom", "fotografia",
+        "motion graphics", "filmmaking", "camara", "camera", "lightroom", "fotografia",
         "photography", "animacion", "animation", "ux", "ui design"],
     "Ciencia y mente": [
         "psicolog*", "psychology", "neuro*", "cerebro", "brain", "ciencia", "science", "habit*",
