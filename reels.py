@@ -183,9 +183,11 @@ def walk(node, ctx, out):
             out.append((canonical(m.group(1), m.group(2)), dict(ctx)))
 
 
-def collect(path):
+def collect(path, solo_chat=None, chats_seen=None):
+    """solo_chat: si se da, los chats que no coincidan (por carpeta o titulo) se descartan sin guardar nada."""
     results = []
     p = Path(path)
+    query = _norm(solo_chat).strip() if solo_chat else None
     files = [p] if p.is_file() else sorted(p.rglob("*.json")) + sorted(p.rglob("*.txt"))
     for f in files:
         name = f.as_posix().lower()
@@ -199,6 +201,12 @@ def collect(path):
                 print(f"  (salto {f.name}: {e})")
                 continue
             source = "chat" if ("messages" in name or "inbox" in name) else "guardados"
+            if source == "chat" and query:
+                title = fix_text(data.get("title", "")) if isinstance(data, dict) else ""
+                if chats_seen is not None:
+                    chats_seen.add(title or f.parent.name)
+                if query not in _norm(title) and query not in _norm(f.parent.name):
+                    continue  # chat de otra persona: se ignora por completo
             found = []
             walk(data, {}, found)
             for url, ctx in found:
@@ -214,7 +222,9 @@ def cmd_import(args):
     con = db()
     new = 0
     seen = set()
-    for url, ctx in collect(args.path):
+    solo = getattr(args, "solo_chat", None)
+    chats_seen = set()
+    for url, ctx in collect(args.path, solo, chats_seen):
         code = URL_RE.search(url).group(2)
         if code in seen:
             continue
@@ -228,6 +238,14 @@ def cmd_import(args):
     con.commit()
     total = con.execute("SELECT COUNT(*) FROM reels").fetchone()[0]
     print(f"Enlaces unicos encontrados: {len(seen)} | nuevos: {new} | total en base: {total}")
+    if solo:
+        matched = [c for c in chats_seen if _norm(solo).strip() in _norm(c)]
+        if not matched and chats_seen:
+            print(f"AVISO: ningun chat coincide con '{solo}'. Chats encontrados (primeros 15):")
+            for c in sorted(chats_seen)[:15]:
+                print("   -", c)
+        elif not chats_seen:
+            print("AVISO: no encontre ningun chat en esa ruta (¿elegiste Mensajes en el export?).")
 
 
 def yt_dlp_base(args):
@@ -380,6 +398,9 @@ def main():
 
     p = sub.add_parser("import", help="leer export de Instagram (carpeta/json) o un .txt con links")
     p.add_argument("path")
+    p.add_argument("--solo-chat", metavar="NOMBRE",
+                   help="de los chats, importar SOLO el que contenga este texto en su nombre o carpeta "
+                        "(ej. tu usuario para el chat contigo mismo). Los guardados se importan igual.")
     p.set_defaults(fn=cmd_import)
 
     p = sub.add_parser("fetch", help="bajar caption/metadata (y transcribir) de cada reel")

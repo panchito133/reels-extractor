@@ -63,6 +63,40 @@ class TestImport(Base):
         self.assertEqual(url, "https://www.instagram.com/reel/DXyz789AbC/")
 
 
+class TestSoloChat(Base):
+    def setUp(self):
+        super().setUp()
+        # Chat contigo mismo + chat de un amigo con otro reel
+        me = self.export / "messages" / "inbox" / "miusuario_999"
+        me.mkdir(parents=True)
+        (me / "message_1.json").write_text(json.dumps({
+            "title": "miusuario", "participants": [{"name": "miusuario"}],
+            "messages": [{"sender_name": "miusuario", "timestamp_ms": 1732000000000,
+                          "content": "https://www.instagram.com/reel/DMine000001/"}]}))
+
+    def run_import(self, solo):
+        reels.cmd_import(argparse.Namespace(path=str(self.export), solo_chat=solo))
+        return {r[0] for r in reels.db().execute("SELECT code FROM reels")}
+
+    def test_solo_mi_chat_ignora_el_de_ana_pero_mantiene_guardados(self):
+        codes = self.run_import("miusuario")
+        self.assertEqual(codes, {"DMine000001", "DAbc123XyZ"})  # sin DXyz789AbC (chat de Ana)
+
+    def test_coincide_aunque_cambien_mayusculas_y_acentos(self):
+        self.assertIn("DXyz789AbC", self.run_import("ANA"))
+
+    def test_sin_opcion_importa_todo(self):
+        self.assertEqual(len(self.run_import(None)), 3)
+
+    def test_sin_coincidencia_avisa_y_no_importa_chats(self):
+        import contextlib, io
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            codes = self.run_import("nadie")
+        self.assertEqual(codes, {"DAbc123XyZ"})
+        self.assertIn("ningun chat coincide", buf.getvalue())
+
+
 class TestClasificador(unittest.TestCase):
     def test_receta_es_comida(self):
         self.assertEqual(reels.classify("#receta", "Receta rápida de pasta para la cena"), "Comida")
