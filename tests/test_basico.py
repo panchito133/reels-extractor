@@ -469,7 +469,17 @@ class TestServidor(unittest.TestCase):
         self.assertEqual(self.rs.search(self.con, {"q": "plugin detallar"})["total"], 1)   # el texto de la ficha es buscable
         u = self.rs.search(self.con, {"view": "useful"})
         self.assertEqual([i["code"] for i in u["items"]], ["A0000000001"])
-        self.assertEqual(u["items"][0]["ficha"]["tools"], ["Blender", "Roblox Studio"])
+        self.assertEqual([t["name"] for t in u["items"][0]["ficha"]["tools"]], ["Blender", "Roblox Studio"])
+        # veredicto de herramienta: se guarda, filtra y no lo pisa reimportar la info
+        k = reels.tool_key("Roblox Studio")
+        self.rs.update_tool(self.con, k, {"status": "instalado", "name": "Roblox Studio"})
+        self.assertEqual(self.rs.search(self.con, {"toolstatus": "instalado"})["total"], 1)
+        self.assertEqual(self.rs.search(self.con, {"toolstatus": "no_sirve"})["total"], 0)
+        with self.assertRaises(self.rs.BadRequest):
+            self.rs.update_tool(self.con, k, {"status": "quizas"})
+        self.con.execute("UPDATE herramientas SET url='https://github.com/x/y', info='i' WHERE key=?", (k,))
+        t = self.rs.search(self.con, {"view": "useful"})["items"][0]["ficha"]["tools"][1]
+        self.assertEqual((t["status"], t["url"]), ("instalado", "https://github.com/x/y"))
         self.assertEqual(self.rs.search(self.con, {"view": "mine"})["total"], 1)
         self.assertEqual(self.rs.search(self.con, {"action": "nada"})["total"], 1)
         self.assertEqual(self.rs.search(self.con, {"sort": "value"})["items"][0]["code"], "A0000000001")

@@ -47,6 +47,11 @@ textarea{width:100%;margin-top:.4rem;font:inherit;background:var(--card);color:v
 .act{font-size:.78rem;font-weight:700;padding:.1rem .5rem;border-radius:5px;background:var(--line)}
 .a-probar{background:var(--ok);color:#fff}.a-leer{background:var(--acc);color:#fff}.a-inspiracion{background:#8a5cd6;color:#fff}
 .text.sub{font-size:.85rem;color:var(--mute);max-height:3.2em}
+.toolchip{cursor:pointer;border:0}.toolchip:hover{outline:1px solid var(--acc)}
+.ts-sirve{background:#d9f2e3;color:#14633a}.ts-instalado{background:var(--accbg);color:var(--acc)}.ts-no_sirve{background:#f6dcdc;color:#8a2323;text-decoration:line-through}
+.toolpanel:not(:empty){margin:.4rem 0;padding:.5rem .7rem;background:var(--bg);border:1px solid var(--line);border-radius:8px}
+.toolpanel .tname{font-weight:600}.toolpanel .tinfo{margin:.2rem 0;white-space:pre-wrap}.toolpanel a{color:var(--acc);overflow-wrap:anywhere}
+.tsb.on{font-weight:700}
 .hint{color:var(--mute);font-size:.8rem;text-align:center;margin:1rem}
 .empty-all{text-align:center;color:var(--mute);margin:3rem 0}
 </style>
@@ -64,6 +69,7 @@ textarea{width:100%;margin-top:.4rem;font:inherit;background:var(--card);color:v
     <select id="sort"><option value="value">Mas valiosos primero</option><option value="saved">Mas recientes</option><option value="conf">Menos seguros primero</option><option value="uploader">Por cuenta</option></select>
     <select id="tag"></select>
     <select id="action"></select>
+    <select id="toolstatus"><option value="">Herramientas: todas</option><option value="sirve">✅ Me sirve</option><option value="instalado">🛠 Las instale</option><option value="no_sirve">🚫 No me sirve</option></select>
     <div class="stat" id="stat"></div>
   </div>
 </div></header>
@@ -74,7 +80,7 @@ textarea{width:100%;margin-top:.4rem;font:inherit;background:var(--card);color:v
 </main>
 <script>
 const $ = s => document.querySelector(s);
-const S = {q:'', cat:'', origin:'', sort:'value', tag:'', action:'', view:'useful', page:0, items:[], total:0, sel:-1, meta:null};
+const S = {q:'', cat:'', origin:'', sort:'value', tag:'', action:'', toolstatus:'', view:'useful', page:0, items:[], total:0, sel:-1, meta:null};
 const SIZE = 40;
 let timer = null, reqId = 0;
 
@@ -123,7 +129,7 @@ async function loadMeta() {
 
 async function load(append) {
   const id = ++reqId;
-  const p = new URLSearchParams({q:S.q, cat:S.cat, origin:S.origin, sort:S.sort, tag:S.tag, action:S.action, view:S.view, page:S.page, size:SIZE});
+  const p = new URLSearchParams({q:S.q, cat:S.cat, origin:S.origin, sort:S.sort, tag:S.tag, action:S.action, toolstatus:S.toolstatus, view:S.view, page:S.page, size:SIZE});
   const r = await api('/api/reels?' + p);
   if (id !== reqId) return;  // llego tarde: otra busqueda mas nueva ya esta en marcha
   S.total = r.total;
@@ -147,6 +153,29 @@ function render() {
   select(S.sel, false);
 }
 
+const TS = {sirve:['me sirve','✅'], instalado:['lo instale','🛠'], no_sirve:['no me sirve','🚫']};
+function toolChip(t, it) {
+  const b = el('button', {className:'badge toolchip' + (t.status ? ' ts-' + t.status : ''),
+    textContent:(t.status ? TS[t.status][1] + ' ' : '') + t.name, title:'ver info y marcar si te sirve'});
+  b.onclick = e => { e.stopPropagation(); const pn = document.getElementById('tp-' + it.code);
+    pn.dataset.open === t.key ? (pn.replaceChildren(), delete pn.dataset.open) : showTool(pn, t, it); };
+  return b;
+}
+function showTool(pn, t, it) {
+  pn.dataset.open = t.key;
+  const set = async st => {
+    const v = t.status === st ? '' : st;  // clic otra vez = quitar
+    await api('/api/tool/' + t.key, {status:v, name:t.name});
+    await refresh();
+  };
+  pn.replaceChildren(
+    el('div', {className:'tname', textContent:t.name}),
+    el('div', {className:'tinfo', textContent:t.info || 'Sin mas info todavia. Pidemela y la busco.'}),
+    ...(t.url ? [el('a', {href:t.url, target:'_blank', rel:'noopener', textContent:'↗ ' + t.url.replace('https://', '')})] : []),
+    el('div', {className:'bar', style:'margin-top:.4rem'}, ...Object.entries(TS).map(([st, [lbl, ic]]) =>
+      el('button', {className:'tsb' + (t.status === st ? ' on ts-' + st : ''), textContent:ic + ' ' + lbl, onclick:() => set(st)}))));
+}
+
 function card(it, idx) {
   const c = el('div', {className:'card' + (it.seen ? ' seen' : ''), id:'c-' + it.code});
   c.onclick = () => select(idx, false);
@@ -160,7 +189,8 @@ function card(it, idx) {
       el('span', {className:'act a-' + f.action, textContent:ACT[f.action] || f.action}),
       el('span', {className:'mini', title:'valor 0-3', textContent:'★'.repeat(f.value) + '☆'.repeat(3 - f.value)}),
       ...(f.project ? [el('span', {className:'badge proj', textContent:'Proyecto ' + f.project})] : []),
-      ...f.tools.map(t => el('span', {className:'badge', textContent:t}))),
+      ...f.tools.map(t => toolChip(t, it))),
+    el('div', {className:'toolpanel', id:'tp-' + it.code}),
     el('div', {className:'what'}, ...hl(f.what)),
     ...(f.use ? [el('div', {className:'use', textContent:'→ ' + f.use})] : []));
   const body = it.caption || it.note;
@@ -241,7 +271,7 @@ document.addEventListener('keydown', e => {
 });
 
 $('#q').oninput = e => { clearTimeout(timer); timer = setTimeout(() => { S.q = e.target.value; S.page = 0; S.sel = -1; load(false); }, 150); };
-for (const k of ['cat', 'origin', 'sort', 'tag', 'action']) $('#' + k).onchange = e => { S[k] = e.target.value; S.page = 0; refresh(); };
+for (const k of ['cat', 'origin', 'sort', 'tag', 'action', 'toolstatus']) $('#' + k).onchange = e => { S[k] = e.target.value; S.page = 0; refresh(); };
 refresh();
 </script>
 </body>

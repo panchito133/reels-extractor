@@ -61,7 +61,7 @@ def _match(q):
     return " ".join(f'"{w}"*' for w in words)
 
 
-def _where(p):
+def _where(p, con):
     """Condiciones y parametros a partir de los filtros de la interfaz."""
     w, args = ["1=1"], []
     if p.get("cat"):
@@ -83,6 +83,12 @@ def _where(p):
         w.append("EXISTS (SELECT 1 FROM fichas f WHERE f.code=r.code AND f.action=?)"); args.append(p["action"])
     if p.get("project"):
         w.append("EXISTS (SELECT 1 FROM fichas f WHERE f.code=r.code AND f.project=?)"); args.append(p["project"])
+    if p.get("toolstatus"):
+        keys = {r[0] for r in con.execute("SELECT key FROM herramientas WHERE status=?", (p["toolstatus"],))}
+        codes = [c for c, t in con.execute("SELECT code, tools FROM fichas WHERE tools!=''")
+                 if any(reels.tool_key(x) in keys for x in t.split(","))]
+        w.append("r.code IN (%s)" % ",".join("?" * len(codes)) if codes else "0")
+        args += codes
     view = p.get("view", "all")
     if view == "useful":
         w.append(USEFUL)
@@ -109,7 +115,7 @@ ORDER = {
 
 def search(con, p):
     """{'total': n, 'items': [...]} segun los filtros p (dict de str)."""
-    where, args = _where(p)
+    where, args = _where(p, con)
     q = _match(p.get("q", ""))
     size = max(1, min(int(p.get("size", 40) or 40), PAGE_MAX))
     page = max(0, int(p.get("page", 0) or 0))
@@ -123,6 +129,28 @@ def search(con, p):
     total = con.execute("SELECT COUNT(*) " + base, args).fetchone()[0]
     rows = con.execute(f"SELECT r.* {base} {order} LIMIT ? OFFSET ?", args + [size, page * size]).fetchall()
     return {"total": total, "items": [_item(con, r) for r in rows]}
+
+
+def _tool(con, name):
+    k = reels.tool_key(name)
+    h = con.execute("SELECT url, info, status, note FROM herramientas WHERE key=?", (k,)).fetchone()
+    return {"name": name, "key": k, "url": h["url"] if h else "", "info": h["info"] if h else "",
+            "status": h["status"] if h else "", "note": h["note"] if h else ""}
+
+
+def update_tool(con, key, body):
+    st = body.get("status", None)
+    if st is not None and st not in reels.TOOL_STATUS:
+        raise BadRequest("estado invalido")
+    name = str(body.get("name", ""))[:80]
+    con.execute("INSERT OR IGNORE INTO herramientas (key, name) VALUES (?,?)", (key, name or key))
+    if st is not None:
+        con.execute("UPDATE herramientas SET status=? WHERE key=?", (st, key))
+    if "note" in body:
+        con.execute("UPDATE herramientas SET note=? WHERE key=?", (str(body["note"])[:500], key))
+    con.commit()
+    h = con.execute("SELECT * FROM herramientas WHERE key=?", (key,)).fetchone()
+    return {"key": key, "status": h["status"], "note": h["note"]}
 
 
 def _item(con, r):
@@ -141,7 +169,7 @@ def _item(con, r):
     fi = con.execute("SELECT what, use, action, tools, project, value FROM fichas WHERE code=?", (code,)).fetchone()
     ficha = None if fi is None else {
         "what": fi["what"], "use": fi["use"], "action": fi["action"], "project": fi["project"], "value": fi["value"],
-        "tools": [t.strip() for t in (fi["tools"] or "").split(",") if t.strip()]}
+        "tools": [_tool(con, t.strip()) for t in (fi["tools"] or "").split(",") if t.strip()]}
     return {
         "ficha": ficha, "code": code, "url": r["url"], "kind": r["kind"], "uploader": r["uploader"] or "",
         "caption": r["caption"] or "", "note": r["note"] or "", "hashtags": r["hashtags"] or "",
@@ -268,6 +296,9 @@ class Handler(BaseHTTPRequestHandler):
                 m = re.fullmatch(r"/api/reel/([\w-]+)", u.path)
                 if m:
                     return self._send(200, update_reel(con, m.group(1), body))
+                m = re.fullmatch(r"/api/tool/([a-z0-9]{1,80})", u.path)
+                if m:
+                    return self._send(200, update_tool(con, m.group(1), body))
                 if u.path == "/api/reclassify":
                     count, nb = reels.reclassify(con)
                     fts_rebuild(con)

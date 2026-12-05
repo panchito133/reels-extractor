@@ -32,7 +32,7 @@ DB_PATH = HERE / "reels.db"
 URL_RE = re.compile(r"https?://(?:www\.)?instagram\.com/(?:[\w.]+/)?(reels?|p|tv)/([\w-]+)", re.I)
 
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 
 def kind_of(url):
@@ -110,6 +110,10 @@ def db():
         for col in ("category", "category_manual"):
             con.execute(f"UPDATE reels SET {col}='IA y desarrollo' WHERE {col}='IA y programacion'")
             con.execute(f"UPDATE reels SET {col}='IA y negocio' WHERE {col}='Negocios y marketing'")
+    if ver < 6:  # v6: herramientas/skills mencionadas en las fichas, con enlace, info y tu veredicto
+        con.execute("""CREATE TABLE IF NOT EXISTS herramientas (
+            key TEXT PRIMARY KEY, name TEXT DEFAULT '', url TEXT DEFAULT '', info TEXT DEFAULT '',
+            status TEXT DEFAULT '', note TEXT DEFAULT '', updated TEXT DEFAULT '')""")
     con.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
     con.commit()
     return con
@@ -921,6 +925,41 @@ def _body(r):
     return re.sub(r"\s+", " ", re.sub(r"#\w+|@\w+|https?://\S+", " ", t)).strip()
 
 
+TOOL_STATUS = ("", "sirve", "instalado", "no_sirve")
+
+
+def tool_key(name):
+    return re.sub(r"[^a-z0-9]+", "", _norm(name))
+
+
+def cmd_tools(args):
+    """tools --import FILE.jsonl  ({"name","url","info"}: no toca tu veredicto) | tools [--status X]: lista."""
+    con = db()
+    if args.import_file:
+        ok = 0
+        for ln, line in enumerate(open(args.import_file, encoding="utf-8"), 1):
+            if not line.strip():
+                continue
+            try:
+                d = json.loads(line)
+                url = str(d.get("url", ""))
+                if url and not url.startswith("https://"):
+                    raise ValueError("url debe empezar por https://")
+                k = tool_key(d["name"])
+                con.execute("INSERT OR IGNORE INTO herramientas (key,name) VALUES (?,?)", (k, d["name"]))
+                con.execute("UPDATE herramientas SET name=?, url=?, info=?, updated=? WHERE key=?",
+                            (d["name"], url, str(d.get("info", ""))[:700], datetime.now().strftime("%Y-%m-%d"), k))
+                ok += 1
+            except Exception as e:
+                print(f"  linea {ln}: {e}")
+        con.commit()
+        print(f"Herramientas importadas: {ok}")
+        return
+    q = "SELECT * FROM herramientas" + (" WHERE status=?" if args.status else "") + " ORDER BY status, name"
+    for r in con.execute(q, (args.status,) if args.status else ()):
+        print(f"{r['status'] or '-':10} {r['name']:32} {r['url']}")
+
+
 def cmd_fichas(args):
     """Fichas = el resumen util de cada reel (que es, para que sirve, que hacer, herramientas, proyecto)."""
     import reels_media
@@ -1067,6 +1106,10 @@ def main():
     p.add_argument("--status", action="store_true", help="ver el estado de lo bajado")
     p.set_defaults(fn=cmd_audio)
 
+    p = sub.add_parser("tools", help="herramientas/skills: importar info y enlaces (--import) o listar tu veredicto")
+    p.add_argument("--import", dest="import_file")
+    p.add_argument("--status", choices=TOOL_STATUS[1:])
+    p.set_defaults(fn=cmd_tools)
     p = sub.add_parser("fichas", help="fichas de cada reel: listar pendientes, importar (--import) o ver estadisticas")
     p.add_argument("--import", dest="import_file", help="archivo .jsonl con una ficha por linea")
     p.add_argument("--stats", action="store_true")
