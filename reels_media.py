@@ -4,6 +4,9 @@
   python reels.py audio --category "IA y desarrollo" --weak --limit 20 --dry-run
   python reels.py audio --category "IA y desarrollo" --weak --limit 20
   python reels.py transcribe                            transcribe en tu PC (faster-whisper, CPU)
+  python reels.py frames --category "IA y desarrollo" --limit 6   reels SIN voz: baja el video y saca fotogramas
+  python reels.py frames --pending                      fotogramas bajados que faltan por leer
+  python reels.py tanda --category "IA y desarrollo" --limit 6    todo en uno: audio -> transcribir -> fotogramas
 
 Reglas de seguridad (el export no toca Instagram; esto SI lo hace):
   - Sin cookies ni login: no hay cuenta que bloquear. Lo que se arriesga es la IP, y es temporal.
@@ -48,6 +51,8 @@ def classify_error(stderr):
     s = (stderr or "").lower()
     if any(k in s for k in BLOCKED):
         return "blocked"          # se comprueba primero: "login required" tambien suele traer "unavailable"
+    if "requested format is not available" in s:
+        return "silent"           # el reel no tiene pista de audio: se tratara por fotogramas
     if any(k in s for k in NOT_VIDEO):
         return "not_video"
     if any(k in s for k in DEAD):
@@ -133,6 +138,10 @@ def cmd_audio(args):
             err = (p.stderr or "").strip().splitlines()[-1:] or ["error desconocido"]
             err = err[0][:300]
             status = classify_error(p.stderr)
+        if status == "silent":
+            status = "no_speech"
+            stats["no_speech"] = stats.get("no_speech", 0) + 1
+            print("-> sin pista de audio (pasara a fotogramas) ", end="")
         con.execute("UPDATE reels SET audio_status=?, audio_error=?, audio_tries=COALESCE(audio_tries,0)+1, audio_last=? WHERE code=?",
                     (status if status != "blocked" else "", err, _now(), r["code"]))
         con.commit()
@@ -143,7 +152,9 @@ def cmd_audio(args):
                   "  Que hacer: no insistas hoy. Espera unas horas (o cambia de red: datos del movil) y vuelve a lanzar\n"
                   "  el mismo comando; lo ya bajado no se repite. No uses tu cuenta ni VPN para saltarlo.")
             break
-        if status == "ok":
+        if status == "no_speech":
+            print("-> no_speech")
+        elif status == "ok":
             stats["ok"] += 1
             print("-> ok")
         elif status in ("dead", "not_video"):
@@ -211,3 +222,150 @@ def cmd_transcribe(args, model=None):
     if done:
         reels.reclassify(con, done)
         print(f"Reclasificados {len(done)} reels con su transcripcion.")
+
+
+# ---------------- Fotogramas: reels SIN voz (el contenido esta en el texto en pantalla) ----------------
+def frames_dir():
+    d = reels.HERE / "datos" / "frames"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def run_ytdlp_video(url, outtmpl):
+    """Video de la calidad MAS BAJA (solo hace falta leer el texto en pantalla), sin cookies."""
+    cmd = [sys.executable, "-I", "-m", "yt_dlp", "-f", "worst[ext=mp4]/worst", "--no-playlist", "--no-warnings",
+           "--socket-timeout", "20", "--retries", "2", "--extractor-retries", "1", "-o", outtmpl, url]
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              timeout=200, stdin=subprocess.DEVNULL, env={**__import__("os").environ, "PYTHONIOENCODING": "utf-8"})
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(cmd, 1, "", "timeout: yt-dlp tardo mas de 200s")
+    except FileNotFoundError:
+        return subprocess.CompletedProcess(cmd, 1, "", "yt-dlp no instalado")
+
+
+def make_sheets(video, outdir, n_frames=12):
+    """n fotogramas repartidos por todo el video, en laminas de 3x2 (540 px de ancho cada uno). Devuelve las laminas."""
+    import shutil
+    ff, fp = shutil.which("ffmpeg"), shutil.which("ffprobe")
+    if not ff:
+        raise RuntimeError("ffmpeg no encontrado")
+    dur = 30.0
+    if fp:
+        q = subprocess.run([fp, "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(video)],
+                           capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        try:
+            dur = float(q.stdout.strip())
+        except ValueError:
+            pass
+    interval = max(1.5, dur / n_frames)
+    sheets = -(-n_frames // 6)
+    for old in outdir.glob("sheet*.jpg"):
+        old.unlink()
+    p = subprocess.run([ff, "-loglevel", "error", "-y", "-i", str(video), "-vf", f"fps=1/{interval:.2f},scale=540:-1,tile=3x2",
+                        "-frames:v", str(sheets), str(outdir / "sheet%d.jpg")], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    out = sorted(outdir.glob("sheet*.jpg"))
+    if not out:
+        raise RuntimeError((p.stderr or "ffmpeg no genero fotogramas").strip()[-200:])
+    return out
+
+
+def _frame_candidates(con, args):
+    rows = con.execute("""SELECT * FROM reels WHERE kind='reel' AND COALESCE(transcript,'')='' AND audio_status='no_speech'
+                          AND COALESCE(frames_status,'') IN ('','transient') AND COALESCE(frames_tries,0) < 3""").fetchall()
+    if args.category:
+        rows = [r for r in rows if r["category"] == args.category]
+    rows.sort(key=lambda r: (len(body_text(r)), r["saved_at"] or ""))
+    return rows[:args.limit] if args.limit else rows
+
+
+def cmd_frames(args):
+    con = reels.db()
+    root = frames_dir()
+    if args.pending:
+        rows = con.execute("SELECT code, category, uploader FROM reels WHERE frames_status='ok' ORDER BY saved_at DESC").fetchall()
+        print(f"{len(rows)} reels con fotogramas por leer (laminas en {root}):")
+        for r in rows:
+            print(f"  {r['code']}  {r['category']:<20} @{(r['uploader'] or '-')[:16]}  " + " ".join(str(f) for f in sorted((root / r['code']).glob('sheet*.jpg'))))
+        return
+    today = datetime.now().strftime("%Y-%m-%d")
+    used = con.execute("SELECT COUNT(*) FROM reels WHERE audio_last LIKE ? OR frames_last LIKE ?", (today + "%", today + "%")).fetchone()[0]
+    room = max(0, args.daily_cap - used)
+    rows = _frame_candidates(con, args)[:room]
+    print(f"{len(rows)} reels sin voz a bajar como fotogramas (tope diario {args.daily_cap}, usados hoy {used})"
+          + (" [simulacro: no se toca la red]" if args.dry_run else ""))
+    if args.dry_run:
+        for r in rows:
+            print(f"  {r['code']}  {r['category']:<20} @{(r['uploader'] or '-')[:16]:<16} {body_text(r)[:50]!r}")
+        return
+    stats = {"ok": 0, "dead": 0, "not_video": 0, "transient": 0}
+    consecutive = 0
+    for i, r in enumerate(rows, 1):
+        print(f"[{i}/{len(rows)}] {r['code']} ", end="", flush=True)
+        out = root / r["code"]
+        out.mkdir(parents=True, exist_ok=True)
+        p = run_ytdlp_video(r["url"], str(out / "v.%(ext)s"))
+        vids = [f for f in sorted(out.glob("v.*")) if f.suffix not in (".part", ".ytdl")]
+        err = ""
+        if p.returncode == 0 and vids:
+            try:
+                sheets = make_sheets(vids[0], out, args.frames)
+                status = "ok"
+                consecutive = 0
+            except Exception as e:
+                status, err = "transient", f"ffmpeg: {e}"[:300]
+        else:
+            err = ((p.stderr or "").strip().splitlines()[-1:] or ["error desconocido"])[0][:300]
+            status = classify_error(p.stderr)
+            if status == "silent":
+                status = "transient"
+        for v in vids:
+            v.unlink(missing_ok=True)  # el video no se guarda: solo las laminas
+        con.execute("UPDATE reels SET frames_status=?, frames_tries=COALESCE(frames_tries,0)+1, frames_last=? WHERE code=?",
+                    (status if status != "blocked" else "", _now(), r["code"]))
+        con.commit()
+        if status == "blocked":
+            print("-> BLOQUEO")
+            print("\nINSTAGRAM HA PEDIDO LOGIN O TE LIMITA. Paro aqui para no empeorarlo.\n"
+                  f"  Detalle: {err}\n"
+                  "  Que hacer: no insistas hoy. Espera unas horas (o cambia de red) y vuelve a lanzar el mismo comando.")
+            break
+        if status == "ok":
+            stats["ok"] += 1
+            print(f"-> ok ({len(sheets)} laminas)")
+        elif status in ("dead", "not_video"):
+            stats[status] += 1
+            print(f"-> {status} (no se reintenta)")
+        else:
+            stats["transient"] += 1
+            consecutive += 1
+            print(f"-> error temporal: {err[:80]}")
+            if consecutive >= 5:
+                print("5 errores seguidos: aborto. Revisa tu conexion o espera un rato.")
+                break
+        if i < len(rows):
+            if i % args.batch == 0:
+                pause = RNG.uniform(args.batch_pause_min, args.batch_pause_max)
+                print(f"   (pausa larga de {pause / 60:.1f} min)")
+            else:
+                pause = RNG.uniform(args.sleep_min, args.sleep_max)
+            SLEEP(pause)
+    print(f"Resumen: {stats}")
+    if stats["ok"]:
+        print("Siguiente: leer las laminas (frames --pending) y escribir las fichas.")
+
+
+def cmd_tanda(args):
+    """Una tanda completa, igual para todos: con voz -> transcripcion; sin voz -> fotogramas."""
+    if args.status:
+        return print_status(reels.db())
+    if args.pending:
+        return cmd_frames(args)
+    print("== 1/3 Audio ==")
+    cmd_audio(args)
+    if args.dry_run:
+        return
+    print("\n== 2/3 Transcripcion ==")
+    cmd_transcribe(args)
+    print("\n== 3/3 Fotogramas (reels sin voz) ==")
+    cmd_frames(args)

@@ -32,7 +32,7 @@ DB_PATH = HERE / "reels.db"
 URL_RE = re.compile(r"https?://(?:www\.)?instagram\.com/(?:[\w.]+/)?(reels?|p|tv)/([\w-]+)", re.I)
 
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 
 
 def kind_of(url):
@@ -126,6 +126,11 @@ def db():
                          ("repo_state", "TEXT DEFAULT ''"), ("repo_checked", "TEXT DEFAULT ''")):
             if col not in cols:
                 con.execute(f"ALTER TABLE herramientas ADD COLUMN {col} {ddl}")
+    if ver < 9:  # v9: estado de los fotogramas (reels sin voz)
+        cols = [r[1] for r in con.execute("PRAGMA table_info(reels)")]
+        for col, ddl in (("frames_status", "TEXT DEFAULT ''"), ("frames_tries", "INTEGER DEFAULT 0"), ("frames_last", "TEXT DEFAULT ''")):
+            if col not in cols:
+                con.execute(f"ALTER TABLE reels ADD COLUMN {col} {ddl}")
     con.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
     con.commit()
     return con
@@ -1127,6 +1132,11 @@ def cmd_fichas(args):
                             (code, str(d.get("what", ""))[:900], str(d.get("use", ""))[:400], action, tools[:200],
                              str(d.get("project", ""))[:30], value, "transcript" if row["transcript"] else "caption",
                              datetime.now().strftime("%Y-%m-%d %H:%M")))
+                if con.execute("SELECT 1 FROM reels WHERE code=? AND frames_status='ok'", (code,)).fetchone():
+                    con.execute("UPDATE reels SET frames_status='read' WHERE code=?", (code,))
+                    con.execute("UPDATE fichas SET src='frames' WHERE code=?", (code,))
+                    import shutil
+                    shutil.rmtree(HERE / "datos" / "frames" / code, ignore_errors=True)  # las laminas ya se leyeron
                 ok += 1
             except Exception as e:
                 bad += 1
@@ -1165,6 +1175,16 @@ def cmd_audio(args):
 def cmd_transcribe(args):
     import reels_media
     reels_media.cmd_transcribe(args)
+
+
+def cmd_frames(args):
+    import reels_media
+    reels_media.cmd_frames(args)
+
+
+def cmd_tanda(args):
+    import reels_media
+    reels_media.cmd_tanda(args)
 
 
 def cmd_serve(args):
@@ -1250,6 +1270,39 @@ def main():
     p.add_argument("--limit", type=int, default=40)
     p.add_argument("--chars", type=int, default=380, help="caracteres de caption a mostrar")
     p.set_defaults(fn=cmd_fichas)
+
+    p = sub.add_parser("frames", help="reels SIN voz: bajar el video (calidad minima) y sacar fotogramas para leer el texto en pantalla")
+    p.add_argument("--limit", type=int, default=20)
+    p.add_argument("--category")
+    p.add_argument("--frames", type=int, default=12, help="fotogramas por reel, repartidos por todo el video (defecto 12 = 2 laminas)")
+    p.add_argument("--daily-cap", type=int, default=100)
+    p.add_argument("--sleep-min", type=float, default=8)
+    p.add_argument("--sleep-max", type=float, default=18)
+    p.add_argument("--batch", type=int, default=10)
+    p.add_argument("--batch-pause-min", type=float, default=120)
+    p.add_argument("--batch-pause-max", type=float, default=240)
+    p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--pending", action="store_true", help="listar los fotogramas ya bajados que faltan por leer")
+    p.set_defaults(fn=cmd_frames)
+
+    p = sub.add_parser("tanda", help="tanda completa: audio -> transcribir (con voz) -> fotogramas (sin voz)")
+    p.add_argument("--limit", type=int, default=6)
+    p.add_argument("--category")
+    p.add_argument("--weak", action="store_true", help="solo reels cuyo caption no dice nada")
+    p.add_argument("--frames", type=int, default=12)
+    p.add_argument("--status", action="store_true")
+    p.add_argument("--pending", action="store_true")
+    p.add_argument("--daily-cap", type=int, default=100)
+    p.add_argument("--sleep-min", type=float, default=8)
+    p.add_argument("--sleep-max", type=float, default=18)
+    p.add_argument("--batch", type=int, default=10)
+    p.add_argument("--batch-pause-min", type=float, default=120)
+    p.add_argument("--batch-pause-max", type=float, default=240)
+    p.add_argument("--dry-run", action="store_true")
+    p.add_argument("--model", default="base")
+    p.add_argument("--beam", type=int, default=2)
+    p.add_argument("--keep-audio", action="store_true")
+    p.set_defaults(fn=cmd_tanda)
 
     p = sub.add_parser("transcribe", help="transcribir en tu PC los audios bajados (faster-whisper, CPU)")
     p.add_argument("--model", default="base", help="base (defecto, ligero) | small (mejor, mas lento)")

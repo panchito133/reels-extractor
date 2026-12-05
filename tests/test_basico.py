@@ -360,18 +360,29 @@ class TestClasificadorNuevo(unittest.TestCase):
         with self.assertRaises(SystemExit):
             reels.cmd_label(argparse.Namespace(category="Inventada", refs=["LABEL000002"], clear=False))
 
-    def test_naive_bayes_aprende_de_la_cuenta_y_de_las_palabras(self):
+    def test_naive_bayes_desempata_con_la_cuenta_entre_categorias_con_reglas(self):
         con = None
-        for i in range(12):  # una cuenta que publica sobre "Fe y religion" sin palabras clave
-            con = self.add(f"FE{i:09d}", caption=f"reflexion numero {i} sobre la vida", uploader="cuenta_fe", manual="Fe y religion")
+        for i in range(12):  # una cuenta que publica sobre Fe y religion
+            con = self.add(f"FE{i:09d}", caption=f"oracion numero {i} a dios", uploader="cuenta_fe", manual="Fe y religion")
         for i in range(12):
             con = self.add(f"HU{i:09d}", caption=f"chiste raro {i} jaja", uploader="cuenta_hu", manual="Humor")
-        self.add("NUEVO000001", caption="otra reflexion cualquiera", uploader="cuenta_fe")
+        # ambiguo para las reglas (fe y humor con los mismos puntos): la cuenta decide
+        self.add("NUEVO000001", caption="oracion graciosa jaja", uploader="cuenta_fe")
         _, nb = reels.reclassify(con)
         self.assertTrue(nb.ready)
         r = con.execute("SELECT * FROM reels WHERE code='NUEVO000001'").fetchone()
         self.assertEqual(r["category_auto"], "Fe y religion")
-        self.assertGreater(r["confidence"], 0.8)
+
+    def test_naive_bayes_sin_reglas_no_arrastra_a_las_categorias_etiquetadas(self):
+        con = None
+        for i in range(12):
+            con = self.add(f"FE{i:09d}", caption=f"oracion numero {i} a dios", uploader="cuenta_fe", manual="Fe y religion")
+        for i in range(12):
+            con = self.add(f"HU{i:09d}", caption=f"chiste raro {i} jaja", uploader="cuenta_hu", manual="Humor")
+        self.add("NUEVO000002", caption="reflexion cualquiera sobre la vida", uploader="cuenta_fe")
+        reels.reclassify(con)
+        r = con.execute("SELECT * FROM reels WHERE code='NUEVO000002'").fetchone()
+        self.assertEqual(r["category_auto"], "Otros")  # sin evidencia de reglas no se adivina
 
     def test_sin_etiquetas_suficientes_usa_solo_reglas(self):
         con = self.add("SOLO0000001", caption="recipe with pasta", manual="Humor")
@@ -590,6 +601,39 @@ class TestAudio(unittest.TestCase):
 
     def status(self, code):
         return self.con.execute("SELECT audio_status FROM reels WHERE code=?", (code,)).fetchone()[0]
+
+    def test_sin_pista_de_audio_pasa_a_fotogramas(self):
+        self.assertEqual(self.rm.classify_error("ERROR: Requested format is not available"), "silent")
+        self.script["R0000000000"] = (1, "ERROR: Requested format is not available")
+        self.rm.cmd_audio(self.args(limit=1))
+        self.assertEqual(self.status("R0000000000"), "no_speech")
+
+    def test_fotogramas_solo_de_reels_sin_voz_y_no_se_repiten(self):
+        import subprocess
+        self.con.execute("UPDATE reels SET audio_status='no_speech' WHERE code IN ('R0000000000','R0000000001')")
+        self.con.commit()
+        seen = []
+
+        def fake_video(url, outtmpl):
+            seen.append(url.rstrip("/").split("/")[-1])
+            Path(outtmpl.replace("%(ext)s", "mp4")).write_bytes(b"video")
+            return subprocess.CompletedProcess([], 0, "", "")
+
+        def fake_sheets(video, outdir, n=12):
+            (outdir / "sheet1.jpg").write_bytes(b"jpg")
+            return [outdir / "sheet1.jpg"]
+
+        self.rm.run_ytdlp_video, self.rm.make_sheets = fake_video, fake_sheets
+        a = self.args(frames=12, pending=False)
+        self.rm.cmd_frames(a)
+        self.assertEqual(sorted(seen), ["R0000000000", "R0000000001"])
+        st = dict(self.con.execute("SELECT code, frames_status FROM reels WHERE frames_status!=''").fetchall())
+        self.assertEqual(st, {"R0000000000": "ok", "R0000000001": "ok"})
+        d = self.rm.frames_dir() / "R0000000000"
+        self.assertTrue((d / "sheet1.jpg").exists())
+        self.assertFalse(list(d.glob("v.*")))  # el video no se guarda
+        self.rm.cmd_frames(a)
+        self.assertEqual(len(seen), 2)  # lo ya hecho no se repite
 
     def test_clasifica_errores(self):
         ce = self.rm.classify_error
