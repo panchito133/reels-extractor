@@ -104,24 +104,49 @@ def _candidates(con, args):
     return rows[:args.limit] if args.limit else rows
 
 
+# ---------------- Tope diario: ventana movil de 24 h ----------------
+WINDOW_HOURS = 24
+
+
+def _attempt_times(con):
+    """Marcas de tiempo (texto 'YYYY-MM-DD HH:MM:SS') de los intentos de las ultimas 24 h, ordenadas."""
+    cutoff = (datetime.now() - timedelta(hours=WINDOW_HOURS)).strftime("%Y-%m-%d %H:%M:%S")
+    times = []
+    for col in ("audio_last", "frames_last"):
+        times += [r[0] for r in con.execute(f"SELECT {col} FROM reels WHERE {col} >= ?", (cutoff,))]
+    return sorted(times)
+
+
+def used_window(con):
+    """Intentos de descarga en las ultimas 24 h (ventana movil, no dia natural)."""
+    return len(_attempt_times(con))
+
+
+def seconds_until_room(con, cap):
+    """Segundos hasta que la ventana de 24 h vuelva a tener sitio bajo el tope (0 si ya lo hay)."""
+    times = _attempt_times(con)
+    if len(times) < cap:
+        return 0.0
+    oldest_blocking = datetime.strptime(times[len(times) - cap], "%Y-%m-%d %H:%M:%S")
+    return max(60.0, (oldest_blocking + timedelta(hours=WINDOW_HOURS) - datetime.now()).total_seconds() + 5)
+
+
+
 def print_status(con):
     print("Audio:")
     for st, n in con.execute("SELECT COALESCE(NULLIF(audio_status,''),'pendiente'), COUNT(*) FROM reels WHERE kind='reel' GROUP BY 1 ORDER BY 2 DESC"):
         print(f"  {st}: {n}")
-    today = datetime.now().strftime("%Y-%m-%d")
-    n = con.execute("SELECT COUNT(*) FROM reels WHERE audio_last LIKE ?", (today + "%",)).fetchone()[0]
-    print(f"Intentos hoy: {n}")
+    print(f"Intentos en las ultimas 24 h: {used_window(con)}")
 
 
 def cmd_audio(args):
     con = reels.db()
     if args.status:
         return print_status(con)
-    today = datetime.now().strftime("%Y-%m-%d")
-    used = con.execute("SELECT COUNT(*) FROM reels WHERE audio_last LIKE ?", (today + "%",)).fetchone()[0]
+    used = used_window(con)
     room = max(0, args.daily_cap - used)
     rows = _candidates(con, args)[:room]
-    print(f"{len(rows)} reels a bajar (tope diario {args.daily_cap}, usados hoy {used})"
+    print(f"{len(rows)} reels a bajar (tope diario {args.daily_cap}, usados en 24 h: {used})"
           + (" [simulacro: no se toca la red]" if args.dry_run else ""))
     if args.dry_run:
         for r in rows:
@@ -299,11 +324,10 @@ def cmd_frames(args):
         for r in rows:
             print(f"  {r['code']}  {r['category']:<20} @{(r['uploader'] or '-')[:16]}  " + " ".join(str(f) for f in sorted((root / r['code']).glob('sheet*.jpg'))))
         return
-    today = datetime.now().strftime("%Y-%m-%d")
-    used = con.execute("SELECT COUNT(*) FROM reels WHERE audio_last LIKE ? OR frames_last LIKE ?", (today + "%", today + "%")).fetchone()[0]
+    used = used_window(con)
     room = max(0, args.daily_cap - used)
     rows = _frame_candidates(con, args)[:room]
-    print(f"{len(rows)} reels sin voz a bajar como fotogramas (tope diario {args.daily_cap}, usados hoy {used})"
+    print(f"{len(rows)} reels sin voz a bajar como fotogramas (tope diario {args.daily_cap}, usados en 24 h: {used})"
           + (" [simulacro: no se toca la red]" if args.dry_run else ""))
     if args.dry_run:
         for r in rows:
@@ -386,11 +410,6 @@ def cmd_tanda(args):
 
 
 # ---------------- Modo automatico: tandas hasta terminar, esperando los bloqueos ----------------
-def _wait_until_tomorrow():
-    now = datetime.now()
-    nxt = (now + timedelta(days=1)).replace(hour=0, minute=5, second=0, microsecond=0)
-    return max(60.0, (nxt - now).total_seconds())
-
 
 def cmd_auto(args):
     """Repite tandas (audio -> transcripcion -> fotogramas) hasta no dejar reels debiles sin contenido.
@@ -408,18 +427,18 @@ def cmd_auto(args):
             if _candidates(con, a) or _frame_candidates(con, a):
                 pending = a
                 break
-        today = datetime.now().strftime("%Y-%m-%d")
-        used = con.execute("SELECT COUNT(*) FROM reels WHERE audio_last LIKE ? OR frames_last LIKE ?", (today + "%", today + "%")).fetchone()[0]
+        used = used_window(con)
+        wait_room = seconds_until_room(con, args.daily_cap)
         con.close()
         if pending is None:
             print(f"[auto] {_now()} no queda nada debil por bajar. Fin.")
             return
         if used >= args.daily_cap:
-            w = _wait_until_tomorrow()
-            print(f"[auto] {_now()} tope diario alcanzado ({used}). Espero {w / 3600:.1f} h.")
+            w = wait_room
+            print(f"[auto] {_now()} tope de {args.daily_cap} intentos en 24 h alcanzado ({used}). Espero {w / 3600:.1f} h hasta que se libere sitio.")
             SLEEP(w)
             continue
-        print(f"[auto] {_now()} tanda: {pending.category or 'otras categorias'} (usados hoy {used})")
+        print(f"[auto] {_now()} tanda: {pending.category or 'otras categorias'} (usados en 24 h: {used})")
         res = cmd_audio(pending) or {}
         if not res.get("blocked"):
             cmd_transcribe(pending)

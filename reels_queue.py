@@ -17,7 +17,7 @@ import reels
 import reels_media
 
 _META_TRIED = set()
-DAILY_CAP = 100
+DAILY_CAP = 150
 BLOCK_WAIT = 2 * 3600  # tras un bloqueo, la cola espera 2 h antes de reintentar
 
 
@@ -91,13 +91,12 @@ DONE_STATES = ("listo", "ficha pendiente", "fotogramas listos (ficha pendiente)"
 
 
 def used_today(con):
-    today = datetime.now().strftime("%Y-%m-%d")
-    return con.execute("SELECT COUNT(*) FROM reels WHERE audio_last LIKE ? OR frames_last LIKE ?",
-                       (today + "%", today + "%")).fetchone()[0]
+    """Intentos de las ultimas 24 h (ventana movil)."""
+    return reels_media.used_window(con)
 
 
 def make_args(codes, **kw):
-    base = dict(codes=set(codes), category=None, weak=False, limit=0, daily_cap=100, dry_run=False,
+    base = dict(codes=set(codes), category=None, weak=False, limit=0, daily_cap=150, dry_run=False,
                 status=False, pending=False, batch=10, batch_pause_min=120, batch_pause_max=240,
                 sleep_min=8, sleep_max=18, model="base", beam=2, keep_audio=False, frames=12)
     base.update(kw)
@@ -184,7 +183,7 @@ class Worker:
             capped = used_today(con) >= DAILY_CAP
             con.close()
             if capped:
-                self.message = "Tope diario de descargas alcanzado: sigo manana"
+                self.message = "Tope de descargas en 24 h alcanzado: sigo cuando se libere sitio"
                 self.wake.wait(timeout=1800)
                 self.wake.clear()
                 continue
