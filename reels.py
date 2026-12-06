@@ -1194,6 +1194,11 @@ def cmd_tanda(args):
     reels_media.cmd_tanda(args)
 
 
+def cmd_auto(args):
+    import reels_media
+    reels_media.cmd_auto(args)
+
+
 def cmd_lote(args):
     import reels_lote
     reels_lote.cmd_lote(args)
@@ -1313,6 +1318,23 @@ def main():
     p.add_argument("--limit", type=int, default=15, help="cuantos reels por lote (defecto 15)")
     p.add_argument("--category")
     p.set_defaults(fn=cmd_lote)
+
+    p = sub.add_parser("auto", help="repetir tandas solo: espera los bloqueos y el tope diario hasta terminar (Ctrl+C o datos/auto.stop para parar)")
+    p.add_argument("--categories", nargs="*", help="orden de categorias (defecto: IA y negocio, IA y desarrollo, el resto)")
+    p.add_argument("--limit", type=int, default=10, help="reels por tanda (defecto 10)")
+    p.add_argument("--block-wait", type=float, default=3, help="horas de espera tras un bloqueo (defecto 3)")
+    p.add_argument("--max-blocks", type=int, default=4, help="bloqueos seguidos antes de parar (defecto 4)")
+    p.add_argument("--frames", type=int, default=12)
+    p.add_argument("--daily-cap", type=int, default=100)
+    p.add_argument("--sleep-min", type=float, default=8)
+    p.add_argument("--sleep-max", type=float, default=18)
+    p.add_argument("--batch", type=int, default=10)
+    p.add_argument("--batch-pause-min", type=float, default=120)
+    p.add_argument("--batch-pause-max", type=float, default=240)
+    p.add_argument("--model", default="base")
+    p.add_argument("--beam", type=int, default=2)
+    p.add_argument("--keep-audio", action="store_true")
+    p.set_defaults(fn=cmd_auto)
 
     p = sub.add_parser("tanda", help="tanda completa: audio -> transcribir (con voz) -> fotogramas (sin voz)")
     p.add_argument("--limit", type=int, default=6)

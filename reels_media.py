@@ -15,12 +15,13 @@ Reglas de seguridad (el export no toca Instagram; esto SI lo hace):
   - Reel borrado/privado o foto -> se marca y no se reintenta nunca.
   - Se puede cortar con Ctrl+C y reanudar: lo ya hecho no se repite.
 """
+import argparse
 import random
 import re
 import subprocess
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import reels
@@ -382,3 +383,55 @@ def cmd_tanda(args):
     cmd_transcribe(args)
     print("\n== 3/3 Fotogramas (reels sin voz) ==")
     cmd_frames(args)
+
+
+# ---------------- Modo automatico: tandas hasta terminar, esperando los bloqueos ----------------
+def _wait_until_tomorrow():
+    now = datetime.now()
+    nxt = (now + timedelta(days=1)).replace(hour=0, minute=5, second=0, microsecond=0)
+    return max(60.0, (nxt - now).total_seconds())
+
+
+def cmd_auto(args):
+    """Repite tandas (audio -> transcripcion -> fotogramas) hasta no dejar reels debiles sin contenido.
+    Si Instagram bloquea espera `block_wait` horas; si llega al tope diario espera a manana; para con auto.stop."""
+    stop_file = reels.HERE / "datos" / "auto.stop"
+    stop_file.unlink(missing_ok=True)
+    cats = args.categories or ["IA y negocio", "IA y desarrollo", None]
+    blocks = 0
+    print(f"[auto] inicio {_now()} | categorias: {cats} | tanda de {args.limit}")
+    while not stop_file.exists():
+        con = reels.db()
+        pending = None
+        for cat in cats:
+            a = argparse.Namespace(**{**vars(args), "category": cat, "weak": True, "dry_run": False, "status": False, "pending": False})
+            if _candidates(con, a) or _frame_candidates(con, a):
+                pending = a
+                break
+        today = datetime.now().strftime("%Y-%m-%d")
+        used = con.execute("SELECT COUNT(*) FROM reels WHERE audio_last LIKE ? OR frames_last LIKE ?", (today + "%", today + "%")).fetchone()[0]
+        con.close()
+        if pending is None:
+            print(f"[auto] {_now()} no queda nada debil por bajar. Fin.")
+            return
+        if used >= args.daily_cap:
+            w = _wait_until_tomorrow()
+            print(f"[auto] {_now()} tope diario alcanzado ({used}). Espero {w / 3600:.1f} h.")
+            SLEEP(w)
+            continue
+        print(f"[auto] {_now()} tanda: {pending.category or 'otras categorias'} (usados hoy {used})")
+        res = cmd_audio(pending) or {}
+        if not res.get("blocked"):
+            cmd_transcribe(pending)
+            res = cmd_frames(pending) or {}
+        if res.get("blocked"):
+            blocks += 1
+            if blocks > args.max_blocks:
+                print(f"[auto] {_now()} {blocks} bloqueos seguidos: paro. Vuelve a lanzar `auto` otro dia.")
+                return
+            print(f"[auto] {_now()} bloqueo {blocks}/{args.max_blocks}: espero {args.block_wait} h.")
+            SLEEP(args.block_wait * 3600)
+        else:
+            blocks = 0
+            SLEEP(RNG.uniform(args.batch_pause_min, args.batch_pause_max))
+    print(f"[auto] {_now()} detenido por auto.stop")

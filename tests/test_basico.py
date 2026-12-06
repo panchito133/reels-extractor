@@ -846,3 +846,18 @@ class TestLote(unittest.TestCase):
         self.assertNotIn("## CCCCCCCCCCC", md)
         self.assertIn("Zzz Tool", md)                 # herramienta mencionada sin info
         self.assertEqual(self.con.execute("SELECT action FROM fichas WHERE code='CCCCCCCCCCC'").fetchone()[0], "nada")
+
+
+class TestAuto(TestAudio):
+    test_sin_pista_de_audio_pasa_a_fotogramas = test_fotogramas_solo_de_reels_sin_voz_y_no_se_repiten = None
+    def test_auto_espera_bloqueo_y_termina(self):
+        self.rm.run_ytdlp_video = lambda url, o: __import__("subprocess").CompletedProcess([], 0, "", "")
+        self.rm.load_model = lambda name: type("M", (), {"transcribe": lambda s, p, beam_size, vad_filter: ([type("S", (), {"text": "hola " * 10})()], type("I", (), {"language": "es"})())})()
+        self.script["R0000000000"] = (1, "ERROR: login required; rate-limit")   # primer intento: bloqueo
+        a = argparse.Namespace(categories=["IA y desarrollo"], limit=3, block_wait=3, max_blocks=4, frames=12, daily_cap=100,
+                               sleep_min=8, sleep_max=18, batch=10, batch_pause_min=1, batch_pause_max=2, model="base", beam=2, keep_audio=False)
+        self.rm.SLEEP = lambda sec: (self.sleeps.append(sec), self.script.clear())   # tras esperar, el bloqueo se levanta
+        self.rm.cmd_auto(a)
+        self.assertIn(3 * 3600, self.sleeps)                      # espero 3 h tras el bloqueo
+        left = self.con.execute("SELECT COUNT(*) FROM reels WHERE COALESCE(audio_status,'') IN ('','transient')").fetchone()[0]
+        self.assertEqual(left, 0)                                  # al reintentar, todo se baja y termina
