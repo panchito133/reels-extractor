@@ -238,6 +238,10 @@ def skills_markdown(con):
     return "\n".join(out)
 
 
+def reels_md(con):
+    return skills_markdown(con)
+
+
 def _item(con, r):
     code = r["code"]
     seen_labels, apar = set(), []
@@ -359,6 +363,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, meta(con))
                 if u.path == "/api/queue":
                     return self._send(200, reels_queue.queue_view(con))
+                if u.path == "/api/skills.md":
+                    return self._send(200, reels_md(con).encode("utf-8"), "text/markdown; charset=utf-8")
                 if u.path == "/api/skills":
                     return self._send(200, skills(con))
                 if u.path == "/api/reels":

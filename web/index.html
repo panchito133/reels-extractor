@@ -67,6 +67,15 @@ body.skillsview #origin,body.skillsview #tag,body.skillsview #action{display:non
 .addbox{display:flex;gap:.5rem;align-items:flex-start;margin:.4rem 0}.addbox textarea{flex:1;min-height:2.2rem;height:2.2rem;resize:vertical;font:inherit;padding:.35rem .5rem;border:1px solid var(--line,#ccc);border-radius:6px}
 .qpanel{font-size:.85rem;color:var(--mute);margin:.2rem 0}.qpanel .qi{display:flex;gap:.6rem;padding:.1rem 0}.qpanel a{color:inherit}
 .life{display:flex;flex-wrap:wrap;gap:.3rem .9rem;font-size:.82rem;color:var(--mute);margin:.25rem 0}.badge.warn{background:var(--warnbg);color:var(--warn)}.badge.good{background:#d9f2e3;color:#14633a}
+.addwrap{margin:.4rem 0}.addwrap>summary{cursor:pointer;color:var(--mute);font-size:.85rem;width:max-content}
+.addwrap[open]>summary{margin-bottom:.2rem}
+select.on{background:var(--accbg);border-color:var(--acc);color:var(--acc)}
+#clear{display:none;color:var(--warn);border-color:var(--warn)}
+.sumline{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center;margin:.2rem 0 .6rem;font-size:.85rem;color:var(--mute)}
+.sumline a{color:var(--acc);text-decoration:none;border:1px solid var(--line);border-radius:7px;padding:.2rem .5rem;background:var(--card)}
+#totop{position:fixed;right:1rem;bottom:1rem;display:none;border-radius:999px;padding:.5rem .8rem;box-shadow:0 2px 8px #0003}
+@media (max-height:640px){header{position:static}}
+@media (max-width:600px){.top{flex-wrap:wrap}h1{width:100%}.date{margin-left:0}}
 </style>
 </head>
 <body>
@@ -75,7 +84,9 @@ body.skillsview #origin,body.skillsview #tag,body.skillsview #action{display:non
     <h1>Mis reels</h1>
     <input id="q" type="search" placeholder="Buscar en descripcion, cuenta, etiquetas, chats...   ( / )" autocomplete="off">
   </div>
+  <details class="addwrap" id="addwrap"><summary>+ Anadir reels por enlace / preparar fichas</summary>
   <div class="addbox"><textarea id="addtxt" placeholder="Pegar enlaces de reels de Instagram (uno o varios) para anadirlos y procesarlos..."></textarea><button id="addbtn">Anadir</button><button id="lotebtn" title="Prepara las fichas pendientes para que Claude Code las escriba">Preparar fichas</button></div>
+  </details>
   <div class="qpanel" id="qpanel"></div>
   <div class="row" id="views"></div>
   <div class="row">
@@ -87,18 +98,35 @@ body.skillsview #origin,body.skillsview #tag,body.skillsview #action{display:non
     <select id="action"></select>
     <select id="toolstatus"><option value="">Herramientas: todas</option><option value="sirve">✅ Me sirve</option><option value="instalado">🛠 Las instale</option><option value="no_sirve">🚫 No me sirve</option></select>
     <select id="quality" style="display:none"><option value="">Calidad: todas</option><option value="solid">💎 Solidas</option><option value="hype">⚠ Posible hype</option><option value="nodata">Sin datos de repo</option></select>
+    <button id="clear" title="Quitar todos los filtros">✕ Limpiar filtros</button>
     <div class="stat" id="stat"></div>
   </div>
 </div></header>
 <main>
   <div id="list"></div>
   <div class="hint" id="more"></div>
+  <button id="totop" title="Volver arriba">↑</button>
   <div class="hint">Atajos: j / k mover &nbsp; f favorito &nbsp; v visto &nbsp; c confirmar categoria &nbsp; o abrir en Instagram &nbsp; / buscar</div>
 </main>
 <script>
 const $ = s => document.querySelector(s);
 const S = {q:'', cat:'', project:'', origin:'', sort:'value', tag:'', action:'', toolstatus:'', quality:'', view:'useful', page:0, items:[], total:0, sel:-1, meta:null};
 const SIZE = 40;
+const FKEYS = ['cat', 'origin', 'sort', 'project', 'tag', 'action', 'toolstatus', 'quality'];
+const FDEF = {sort:'value'};
+function saveState() {
+  const o = {view:S.view, q:S.q}; FKEYS.forEach(k => o[k] = S[k]);
+  try { localStorage.setItem('reelsUI', JSON.stringify(o)); } catch (e) {}
+}
+function restoreState() {
+  try { Object.assign(S, JSON.parse(localStorage.getItem('reelsUI') || '{}')); } catch (e) {}
+  $('#q').value = S.q || '';
+}
+function syncFilterUI() {
+  const filtered = FKEYS.filter(k => k !== 'sort' && S[k]).length + (S.q ? 1 : 0);
+  FKEYS.forEach(k => { const e = $('#' + k); if (e && k !== 'sort') e.classList.toggle('on', !!S[k]); });
+  $('#clear').style.display = filtered ? '' : 'none';
+}
 let timer = null, reqId = 0;
 
 const api = async (url, body) => {
@@ -162,12 +190,13 @@ function setSortOptions() {
   const skills = S.view === 'skills'; $('#quality').style.display = skills ? '' : 'none';
   const want = skills ? SORT_SKILLS : SORT_REELS;
   if (S.sortFor !== skills) {
-    S.sortFor = skills; S.sort = want[0][0];
+    const first = S.sortFor === undefined && want.some(w => w[0] === S.sort);
+    S.sortFor = skills; if (!first) S.sort = want[0][0];
     $('#sort').replaceChildren(...want.map(([v, t]) => el('option', {value:v, textContent:t})));
   }
   $('#sort').value = S.sort;
 }
-const refresh = async () => { setSortOptions(); S.sel = -1; await loadMeta(); await load(false); };
+const refresh = async () => { setSortOptions(); S.sel = -1; saveState(); await loadMeta(); syncFilterUI(); await load(false); };
 
 async function loadSkills() {
   const id = ++reqId;
@@ -244,6 +273,9 @@ function renderSkills() {
     if (base.length) out.push(el('details', {className:'fold'}, el('summary', {textContent:'Plataformas base (' + base.length + ')'}), ...base.map(skillCard)));
     if (none.length) out.push(el('details', {className:'fold'}, el('summary', {textContent:'Sin info todavia (' + none.length + ')'}), ...none.map(skillCard)));
   }
+  const nsolid = ts.filter(t => (lifeInfo(t) || {}).solid).length, nhype = ts.filter(t => (lifeInfo(t) || {}).hype).length, nnone = ts.filter(t => !lifeInfo(t)).length;
+  out.unshift(el('div', {className:'sumline'}, el('span', {textContent:'💎 ' + nsolid + ' solidas · ⚠ ' + nhype + ' posible hype · ' + nnone + ' sin datos de repo'}),
+    el('a', {href:'/api/skills.md', download:'skills.md', textContent:'⬇ Exportar Markdown'})));
   $('#list').replaceChildren(...(out.length ? out : [el('div', {className:'empty-all', textContent:'No hay skills con estos filtros.'})]));
   $('#more').replaceChildren(document.createTextNode(ts.length + ' herramientas, cada una una sola vez'));
 }
@@ -387,8 +419,12 @@ document.addEventListener('keydown', e => {
   else if (e.key === 'o' && it) window.open(it.url, '_blank', 'noopener');
 });
 
-$('#q').oninput = e => { clearTimeout(timer); timer = setTimeout(() => { S.q = e.target.value; S.page = 0; S.sel = -1; S.view === 'skills' ? renderSkills() : load(false); }, 150); };
-for (const k of ['cat', 'origin', 'sort', 'project', 'tag', 'action', 'toolstatus', 'quality']) $('#' + k).onchange = e => { S[k] = e.target.value; S.page = 0; refresh(); };
+$('#q').oninput = e => { clearTimeout(timer); timer = setTimeout(() => { S.q = e.target.value; saveState(); syncFilterUI(); S.page = 0; S.sel = -1; S.view === 'skills' ? renderSkills() : load(false); }, 150); };
+for (const k of FKEYS) $('#' + k).onchange = e => { S[k] = e.target.value; S.page = 0; refresh(); };
+$('#clear').onclick = () => { FKEYS.forEach(k => { if (k !== 'sort') S[k] = ''; }); S.q = ''; $('#q').value = ''; S.page = 0; refresh(); };
+window.addEventListener('scroll', () => { $('#totop').style.display = window.scrollY > 600 ? '' : 'none'; });
+$('#totop').onclick = () => window.scrollTo({top:0, behavior:'smooth'});
+restoreState();
 refresh();
 
 // ---- Anadir por enlace + cola
