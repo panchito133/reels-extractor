@@ -1072,6 +1072,11 @@ def cmd_tools(args):
     con = db()
     if getattr(args, "refresh", False):
         return cmd_refresh_repos(con)
+    if getattr(args, "export", None):
+        import reels_server
+        Path(args.export).write_text(reels_server.skills_markdown(con), encoding="utf-8")
+        print(f"Skills exportadas a {args.export}")
+        return
     if args.import_file:
         ok = 0
         for ln, line in enumerate(open(args.import_file, encoding="utf-8"), 1):
@@ -1284,6 +1289,7 @@ def main():
     p.add_argument("--import", dest="import_file")
     p.add_argument("--status", choices=TOOL_STATUS[1:])
     p.add_argument("--refresh", action="store_true", help="traer estrellas y ultimo commit de los repos de GitHub")
+    p.add_argument("--export", metavar="ARCHIVO.md", help="exportar tus skills por proyecto a Markdown")
     p.set_defaults(fn=cmd_tools)
     p = sub.add_parser("fichas", help="fichas de cada reel: listar pendientes, importar (--import) o ver estadisticas")
     p.add_argument("--import", dest="import_file", help="archivo .jsonl con una ficha por linea")

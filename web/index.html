@@ -86,6 +86,7 @@ body.skillsview #origin,body.skillsview #tag,body.skillsview #action{display:non
     <select id="tag"></select>
     <select id="action"></select>
     <select id="toolstatus"><option value="">Herramientas: todas</option><option value="sirve">✅ Me sirve</option><option value="instalado">🛠 Las instale</option><option value="no_sirve">🚫 No me sirve</option></select>
+    <select id="quality" style="display:none"><option value="">Calidad: todas</option><option value="solid">💎 Solidas</option><option value="hype">⚠ Posible hype</option><option value="nodata">Sin datos de repo</option></select>
     <div class="stat" id="stat"></div>
   </div>
 </div></header>
@@ -96,7 +97,7 @@ body.skillsview #origin,body.skillsview #tag,body.skillsview #action{display:non
 </main>
 <script>
 const $ = s => document.querySelector(s);
-const S = {q:'', cat:'', project:'', origin:'', sort:'value', tag:'', action:'', toolstatus:'', view:'useful', page:0, items:[], total:0, sel:-1, meta:null};
+const S = {q:'', cat:'', project:'', origin:'', sort:'value', tag:'', action:'', toolstatus:'', quality:'', view:'useful', page:0, items:[], total:0, sel:-1, meta:null};
 const SIZE = 40;
 let timer = null, reqId = 0;
 
@@ -158,7 +159,8 @@ async function load(append) {
 const SORT_REELS = [['value','Mas valiosos primero'],['saved','Mas recientes'],['conf','Menos seguros primero'],['uploader','Por cuenta']];
 const SORT_SKILLS = [['mentions','Mas mencionados (hype)'],['stars','Mas estrellas (valor)'],['pushed','Ultimo commit mas reciente'],['name','Por nombre']];
 function setSortOptions() {
-  const skills = S.view === 'skills', want = skills ? SORT_SKILLS : SORT_REELS;
+  const skills = S.view === 'skills'; $('#quality').style.display = skills ? '' : 'none';
+  const want = skills ? SORT_SKILLS : SORT_REELS;
   if (S.sortFor !== skills) {
     S.sortFor = skills; S.sort = want[0][0];
     $('#sort').replaceChildren(...want.map(([v, t]) => el('option', {value:v, textContent:t})));
@@ -215,9 +217,14 @@ function skillCard(t) {
       el('button', {className:'tsb' + (t.status === st ? ' on ts-' + st : ''), textContent:ic + ' ' + lbl, onclick:() => set(st)}))),
     el('details', t.count <= 3 ? {open:true} : {}, el('summary', {textContent:'Salio de estos reels (' + t.count + ')'}), rl));
 }
+function qualityOk(t) {
+  if (!S.quality) return true;
+  const li = lifeInfo(t);
+  return S.quality === 'nodata' ? !li : !!(li && li[S.quality]);
+}
 function renderSkills() {
   const w = words();
-  let ts = (S.skills || []).filter(t => (!S.toolstatus || t.status === S.toolstatus) && (!S.cat || t.category === S.cat) && (!S.project || t.project === S.project) &&
+  let ts = (S.skills || []).filter(t => (!S.toolstatus || t.status === S.toolstatus) && qualityOk(t) && (!S.cat || t.category === S.cat) && (!S.project || t.project === S.project) &&
     w.every(x => (t.name + ' ' + t.info).toLowerCase().includes(x.toLowerCase())));
   const byName = (a, b) => a.name.localeCompare(b.name);
   const cmp = {name: byName,
@@ -381,7 +388,7 @@ document.addEventListener('keydown', e => {
 });
 
 $('#q').oninput = e => { clearTimeout(timer); timer = setTimeout(() => { S.q = e.target.value; S.page = 0; S.sel = -1; S.view === 'skills' ? renderSkills() : load(false); }, 150); };
-for (const k of ['cat', 'origin', 'sort', 'project', 'tag', 'action', 'toolstatus']) $('#' + k).onchange = e => { S[k] = e.target.value; S.page = 0; refresh(); };
+for (const k of ['cat', 'origin', 'sort', 'project', 'tag', 'action', 'toolstatus', 'quality']) $('#' + k).onchange = e => { S[k] = e.target.value; S.page = 0; refresh(); };
 refresh();
 
 // ---- Anadir por enlace + cola

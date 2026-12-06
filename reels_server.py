@@ -211,6 +211,33 @@ def skills(con):
     return {"tools": out}
 
 
+def skills_markdown(con):
+    """Skills por proyecto en Markdown, para consultarlas sin levantar el servidor."""
+    from datetime import datetime
+    ts = [t for t in skills(con)["tools"] if not t["base"] and (t["info"] or t["url"])]
+    by = collections.defaultdict(list)
+    for t in ts:
+        by[t["project"] or "Sin proyecto"].append(t)
+    out = [f"# Mis skills y herramientas ({datetime.now():%Y-%m-%d})", "",
+           f"{len(ts)} herramientas, cada una una vez, ordenadas por menciones en tus reels.", ""]
+    for proj in sorted(by, key=lambda p: (p == "Sin proyecto", p)):
+        out += [f"## {proj} ({len(by[proj])})", ""]
+        for t in sorted(by[proj], key=lambda t: (-t["count"], t["name"])):
+            st = {"sirve": "✅ ", "instalado": "🛠 ", "no_sirve": "🚫 "}.get(t["status"], "")
+            tags = []
+            if t["stars"] >= 0:
+                tags.append(f"★ {t['stars']}")
+            if t["pushed_at"]:
+                tags.append(f"ultimo commit {t['pushed_at'][:10]}")
+            tags.append(f"{t['count']} reel" + ("s" if t["count"] != 1 else ""))
+            link = f"[{t['name']}]({t['url']})" if t["url"] else t["name"]
+            out.append(f"- {st}**{link}** — {' · '.join(tags)}")
+            if t["info"]:
+                out.append(f"  {t['info']}")
+        out.append("")
+    return "\n".join(out)
+
+
 def _item(con, r):
     code = r["code"]
     seen_labels, apar = set(), []
