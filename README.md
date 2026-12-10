@@ -54,6 +54,10 @@ Your database, transcripts, downloaded media and exports stay local and are git-
 python -m unittest discover tests
 ```
 
+## License
+
+[MIT](LICENSE) © Panchorus
+
 ## Status
 
 Personal project, used daily by its author. Use at your own risk and respect Instagram's terms of service.
