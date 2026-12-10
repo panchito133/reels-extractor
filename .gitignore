@@ -11,3 +11,5 @@ instagram-*/
 __pycache__/
 *.pyc
 skills.md
+.venv/
+reels.backup-*.db

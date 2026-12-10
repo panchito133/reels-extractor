@@ -563,6 +563,7 @@ class TestAudio(unittest.TestCase):
     def setUp(self):
         import reels_media
         self.rm = reels_media
+        self.rm._decode_audio = lambda path: b""  # los audios de prueba son falsos: no llamar a ffmpeg
         self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         root = Path(self.tmp.name)
         reels.HERE = root
@@ -740,6 +741,7 @@ class TestAnadirPorEnlace(unittest.TestCase):
         import reels_media
         import reels_queue
         self.rm, self.rq = reels_media, reels_queue
+        self.rm._decode_audio = lambda path: b""
         self.tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
         root = Path(self.tmp.name)
         reels.HERE = root
