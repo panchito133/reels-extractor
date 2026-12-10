@@ -90,9 +90,11 @@ def _now():
 
 
 def _candidates(con, args):
-    rows = con.execute("""SELECT * FROM reels WHERE kind='reel' AND COALESCE(transcript,'')=''
-                          AND COALESCE(audio_status,'') IN ('','transient') AND COALESCE(audio_tries,0) < 3""").fetchall()
     codes = getattr(args, "codes", None)
+    # los /p/ (publicaciones que no son reels) solo se procesan si se piden por codigo
+    kinds = "'reel','p'" if codes is not None else "'reel'"
+    rows = con.execute(f"""SELECT * FROM reels WHERE kind IN ({kinds}) AND COALESCE(transcript,'')=''
+                          AND COALESCE(audio_status,'') IN ('','transient') AND COALESCE(audio_tries,0) < 3""").fetchall()
     if codes is not None:
         rows = [r for r in rows if r["code"] in codes]
     if args.category:
@@ -222,6 +224,22 @@ def load_model(name):
     return WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=4)
 
 
+def _decode_audio(path):
+    """Audio a 16 kHz mono float32 con ffmpeg (evita depender de `av`, que en Python 3.15 choca con faster-whisper)."""
+    import numpy as np
+    out = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-i", str(path), "-f", "f32le", "-ac", "1",
+                          "-ar", "16000", "-"], capture_output=True, check=True).stdout
+    return np.frombuffer(out, dtype=np.float32)
+
+
+def _has_vad():
+    try:
+        import onnxruntime  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
 def cmd_transcribe(args, model=None):
     con = reels.db()
     d = audio_dir()
@@ -238,7 +256,7 @@ def cmd_transcribe(args, model=None):
     for i, r in enumerate(rows, 1):
         f = next(p for p in sorted(d.glob(f"{r['code']}.*")) if p.suffix not in (".part", ".ytdl"))
         t0 = time.perf_counter()
-        segments, info = model.transcribe(str(f), beam_size=args.beam, vad_filter=True)
+        segments, info = model.transcribe(_decode_audio(f), beam_size=args.beam, vad_filter=_has_vad())
         text = " ".join(s.text.strip() for s in segments).strip()
         dt = time.perf_counter() - t0
         if len(text) < 15:
@@ -304,9 +322,10 @@ def make_sheets(video, outdir, n_frames=12):
 
 
 def _frame_candidates(con, args):
-    rows = con.execute("""SELECT * FROM reels WHERE kind='reel' AND COALESCE(transcript,'')='' AND audio_status='no_speech'
-                          AND COALESCE(frames_status,'') IN ('','transient') AND COALESCE(frames_tries,0) < 3""").fetchall()
     codes = getattr(args, "codes", None)
+    kinds = "'reel','p'" if codes is not None else "'reel'"   # /p/ solo si se piden por codigo
+    rows = con.execute(f"""SELECT * FROM reels WHERE kind IN ({kinds}) AND COALESCE(transcript,'')='' AND audio_status='no_speech'
+                          AND COALESCE(frames_status,'') IN ('','transient') AND COALESCE(frames_tries,0) < 3""").fetchall()
     if codes is not None:
         rows = [r for r in rows if r["code"] in codes]
     if args.category:
