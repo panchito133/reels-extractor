@@ -27,6 +27,17 @@ Las escribe Claude Code (con la suscripcion del usuario) a partir de un lote pre
 - Clipping, YouTube, Shorts y reels como creacion de contenido cuentan como IA y negocio, lleve IA o no (lo decide el clasificador, no la ficha).
 - Escribe en el idioma del usuario (espanol), sin emojis.
 
+## Nivel de detalle (obligatorio para value 2 o 3)
+
+Una ficha de valor 2 o 3 NO puede quedarse en una linea. Debe permitir actuar sin volver a ver el reel:
+
+- **Nombres exactos** de cada herramienta, repo, web o comando, y si el nombre se entiende mal, dilo.
+- **Pasos en orden** (1, 2, 3...) si el reel ensena un proceso, con los ajustes, atajos o cifras que menciona.
+- **Cifras y afirmaciones comprobables** tal como las dice el reel; marca las que son promesa del autor sin verificar.
+- En `use`: que hacer primero, con que archivo, enlace o comando empezar.
+- Si el reel solo tiene caption (sin voz ni fotogramas) y por eso la ficha es corta, **dilo al final de `what`**: "(solo caption: sin audio ni fotogramas)". Asi se sabe que hay que mejorarla cuando haya audio.
+- Una ficha corta es correcta solo si el reel de verdad no tiene contenido (musica, anuncio, meme): entonces value 0 o 1.
+
 ## Herramientas nuevas
 
 Al final del lote hay "Herramientas sin info". Para cada una busca en la web su pagina o repo oficial y escribe
