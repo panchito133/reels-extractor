@@ -14,31 +14,25 @@ Everything runs on your own PC. No API keys, no cloud: audio is transcribed loca
 4. **Write cards**: `python reels.py lote` prepares a batch, then Claude Code reads it and writes one card per reel (what it says, what to do with it, tools mentioned, value 0–3).
 5. **Browse** them in a local web UI (`python reels.py serve`), including a *Skills* view: every tool listed once, grouped by project, with its link, your verdict, and a "hype vs. real value" signal (mentions, GitHub stars, last commit).
 
-## Requirements
+## Install
 
-- Python 3.10+
-- [FFmpeg](https://ffmpeg.org/) on your `PATH`
-- `pip install -r requirements.txt`
-- Optional but recommended: a Firefox profile logged into Instagram (for cookies)
-
-Check your setup with:
+You need Python 3.10+ and [FFmpeg](https://ffmpeg.org/) on your `PATH`. Then:
 
 ```
-python reels.py doctor
+python instalar.py
 ```
+
+It creates a `.venv`, installs everything and runs a health check (`doctor`). From then on use the venv's Python (`.venv\Scripts\python` on Windows, `.venv/bin/python` elsewhere).
 
 ## Quick start
 
-```
-python reels.py import sample/        # try it with the included fake export
-python reels.py add <reel-link>       # or add single reels by link
-python reels.py tanda --limit 10      # a batch: audio -> transcription -> frames
-python reels.py auto                  # repeat batches by itself, waiting out blocks and the daily cap
-python reels.py lote                  # prepare a batch for Claude Code to summarize
-python reels.py serve                 # open the UI at http://localhost:8765
-```
+1. Request your Instagram data export (saved posts and/or messages, JSON) — step-by-step in [GUIA_EXPORT.md](GUIA_EXPORT.md) (Spanish).
+2. `python reels.py import export.zip` (or try the fake data: `python reels.py import sample/`)
+3. `python reels.py auto` — downloads audio slowly and transcribes it locally, waiting out blocks and the daily cap
+4. `python reels.py lote` then run `/fichas` in Claude Code to write the cards (see [FICHAS.md](FICHAS.md))
+5. `python reels.py serve` — open the UI at http://localhost:8765
 
-In Claude Code, run `/fichas` inside this folder to write the cards for the prepared batch (see [FICHAS.md](FICHAS.md) for the card format).
+Single reels: `python reels.py add <reel-link>`. One manual batch: `python reels.py tanda --limit 10`.
 
 ## Being polite to Instagram
 

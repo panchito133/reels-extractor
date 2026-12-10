@@ -1,3 +1,11 @@
+# Dependencias de Reels Extractor.
+# faster-whisper NO va aqui: se instala con `python instalar.py` (usa --no-deps porque su
+# dependencia `av` se pide en una version vieja que no compila en Python recientes).
 yt-dlp
-faster-whisper
 numpy
+ctranslate2
+huggingface_hub
+tokenizers
+tqdm
+pyyaml
+av
