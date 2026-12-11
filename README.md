@@ -34,6 +34,13 @@ It creates a `.venv`, installs everything and runs a health check (`doctor`). Fr
 
 Single reels: `python reels.py add <reel-link>`. One manual batch: `python reels.py tanda --limit 10`.
 
+## Make it yours: categories and projects
+
+- **Categories** (topic of each reel): `python reels.py categories --init` creates `categorias.json` with the factory ones. Edit the names and keywords as you like, then `python reels.py classify`. Your manual corrections in the UI teach the classifier.
+- **Projects** (your own goals, a layer above categories, optional): copy `proyectos.ejemplo.json` to `proyectos.json` and write your projects with keywords. Without that file there are simply no projects.
+
+Both files are git-ignored, so your setup stays yours.
+
 ## Being polite to Instagram
 
 Downloads are capped (150 per rolling 24 h by default), spaced out, and stop after repeated blocks. If you get blocked, wait a few hours or switch network; don't use your own account or a VPN to get around it. Don't run `auto` on two machines at once.

@@ -412,6 +412,26 @@ class TestClasificadorNuevo(unittest.TestCase):
         self.assertEqual((r[0], r[1]), ("Comida", ""))
 
 
+class TestProyectos(unittest.TestCase):
+    def test_sin_proyectos_no_asigna_nada(self):
+        old = (reels.PROJECTS, reels.PROJECT_WORDS, reels._PROJ_RE, reels.PROJECT_BOOST)
+        try:
+            reels.PROJECTS, reels.PROJECT_WORDS, reels._PROJ_RE, reels.PROJECT_BOOST = [], {}, None, {}
+            self.assertEqual(reels.project_for("roblox roblox roblox blender", "IA y desarrollo"), "")
+        finally:
+            reels.PROJECTS, reels.PROJECT_WORDS, reels._PROJ_RE, reels.PROJECT_BOOST = old
+
+    def test_proyecto_propio_por_palabras(self):
+        old = (reels.PROJECTS, reels.PROJECT_WORDS, reels._PROJ_RE, reels.PROJECT_BOOST, reels.PROJECT_CATS)
+        try:
+            reels.PROJECTS, reels.PROJECT_WORDS, reels._PROJ_RE = ["Tienda"], {"Tienda": ["shopify^4"]}, None
+            reels.PROJECT_BOOST, reels.PROJECT_CATS = {}, None
+            self.assertEqual(reels.project_for("monta tu shopify en un dia", "Otros"), "Tienda")
+            self.assertEqual(reels.project_for("receta de pasta", "Comida"), "")
+        finally:
+            reels.PROJECTS, reels.PROJECT_WORDS, reels._PROJ_RE, reels.PROJECT_BOOST, reels.PROJECT_CATS = old
+
+
 class TestServidor(unittest.TestCase):
     def setUp(self):
         import reels_server

@@ -968,32 +968,30 @@ TOOL_STATUS = ("", "sirve", "instalado", "no_sirve")
 
 
 # ---------------- Proyectos del usuario (capa por encima de las categorias) ----------------
-PROJECTS = ["Estudios", "Desarrollo web", "Desarrollo software", "Roblox", "YouTube", "Ecommerce"]
-PROJECT_WORDS = {
-    "Roblox": ["roblox*^6", "robux^6", "luau^5", "gamedev*^4", "game dev*^4", "game development^4", "desarrollo de juegos^4",
-               "godot^3", "unreal*^3", "unity*^3", "blender*^6", "modelado 3d^3", "3d model*^3", "rigging^3", "rig^2", "mesh*^2",
-               "malla*^2", "animacion 3d^3", "3d animation^3", "juego*^1", "game*^1", "steam^2", "texturas^2", "assets 3d^3",
-               "gaussian splatting^3", "lua^3", "polygon*^2", "poligono*^2"],
-    "YouTube": ["youtube^3", "shorts^2", "clipping^6", "clipper*^6", "clip*^2", "reels^2", "faceless^4", "viral*^2", "video*^2", "videos cortos^3", "montage^3", "short-form^4", "shortform^4",
-                "remotion^4", "hyperframes^4", "capcut^3", "edicion de video^3", "video editing^3", "motion graphics^3", "motion design^3",
-                "subtitul*^2", "guion*^2", "script*^1", "canal*^2", "channel*^2", "storyboard*^3", "stickman^3", "sfx^2", "voiceover^2",
-                "contenido^1", "content^1", "ugc^3", "creator*^2", "creador*^2", "instagram^1", "tiktok^2"],
-    "Desarrollo web": ["web*^2", "website*^3", "pagina web^4", "frontend^4", "front-end^4", "react^3", "next.js^4", "nextjs^4", "tailwind^4",
-                       "css^3", "html^3", "vite^3", "landing*^3", "three.js^4", "threejs^4", "webgl^3", "shader*^2", "glsl^3", "ui/ux^3",
-                       "interfaz*^2", "figma^3", "scroll*^1", "svg^2", "animaciones web^4", "navegador^1", "shadcn^4", "diseno web^4", "web design^4",
-                       "seo^2", "dominio*^2", "hosting^2", "deploy*^1", "despliega*^1"],
-    "Desarrollo software": ["github^2", "repo*^2", "python^2", "typescript^2", "javascript^1", "rust^2", "api*^2", "mcp^3", "cli^2",
-                            "claude code^3", "agente*^2", "agent*^2", "skill*^1", "plugin*^1", "open source^2", "opensource^2", "codigo^2",
-                            "programa*^1", "software^2", "app*^1", "automatiz*^2", "automation^2", "base de datos^2", "database^2", "sql*^2",
-                            "docker^3", "terminal^2", "scraping^3", "scraper*^3", "crawler*^3", "llm*^2", "prompt*^1", "framework*^2", "debug*^2",
-                            "cursor^2", "vscode^2", "vs code^2", "copilot^2", "ide^1", "backend^3", "servidor*^1", "server*^1", "fastapi^3"],
-    "Estudios": ["estudi*^3", "study^3", "universidad^4", "university^4", "college^3", "tesis^4", "thesis^4", "flashcard*^3", "anki^3",
-                 "notebooklm^4", "tutor*^3", "paper*^2", "arxiv*^3", "investigacion^2", "research^2", "curso*^2", "course*^2", "aprender^2",
-                 "learn*^2", "aprende^2", "fundamentos^3", "como funciona la ia^4", "how ai works^4", "explicad*^1", "examen*^3", "exam*^3",
-                 "apuntes^3", "memoriz*^3", "active recall^4", "leer papers^3", "aprendizaje^2", "clase*^1", "lecciones^2"],
-}
-PROJECT_MIN = 3
-PROJECT_CATS = {"IA y desarrollo", "IA y negocio", "Estudios", "Ciencia y mente", "Diseno y video", "Otros"}
+def load_projects():
+    """Proyectos propios del usuario desde proyectos.json (junto al programa). Sin el archivo no hay proyectos.
+    Claves que empiezan por _ son opciones; el resto: proyecto -> palabras clave (ver proyectos.ejemplo.json)."""
+    f = HERE / "proyectos.json"
+    words, opts = {}, {}
+    if f.exists():
+        try:
+            raw = json.loads(f.read_text(encoding="utf-8"))
+            for k, v in raw.items():
+                if k.startswith("_"):
+                    opts[k] = v
+                elif isinstance(v, list):
+                    words[str(k)] = [str(w) for w in v]
+        except Exception as e:
+            print(f"  (proyectos.json no se pudo leer: {e}; sin proyectos)")
+    return words, opts
+
+
+PROJECT_WORDS, _PROJ_OPTS = load_projects()
+PROJECTS = list(PROJECT_WORDS)
+PROJECT_MIN = int(_PROJ_OPTS.get("_minimo", 3))
+PROJECT_CATS = set(_PROJ_OPTS["_solo_categorias"]) if _PROJ_OPTS.get("_solo_categorias") else None  # None = todas
+PROJECT_BOOST = {c: (v[0], int(v[1])) for c, v in (_PROJ_OPTS.get("_refuerzo_por_categoria") or {}).items()
+                 if isinstance(v, list) and len(v) == 2 and v[0] in PROJECT_WORDS}
 _PROJ_RE = None
 
 
@@ -1007,13 +1005,12 @@ def project_scores(text):
 
 def project_for(text, category=""):
     """Proyecto mas probable para un texto, o '' si no hay evidencia suficiente."""
-    if category and category not in PROJECT_CATS:  # comida, fe, fitness... no son de ninguno de tus proyectos
+    if not PROJECTS or (category and PROJECT_CATS is not None and category not in PROJECT_CATS):
         return ""
     sc = {p: v for p, v in project_scores(text).items() if v >= PROJECT_MIN}
-    if category == "Estudios":
-        sc["Estudios"] = sc.get("Estudios", 0) + 4
-    if category == "IA y desarrollo":
-        sc["Desarrollo software"] = sc.get("Desarrollo software", 0) + 2
+    if category in PROJECT_BOOST:
+        p, pts = PROJECT_BOOST[category]
+        sc[p] = sc.get(p, 0) + pts
     sc = {p: v for p, v in sc.items() if v >= PROJECT_MIN}
     return max(sc, key=sc.get) if sc else ""
 

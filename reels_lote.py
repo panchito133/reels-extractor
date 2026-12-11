@@ -64,7 +64,7 @@ def build(con, limit=15, category=None):
         f"2. Importa: `python reels.py fichas --import \"{fichas_out.as_posix()}\"`",
         "3. Al final, mira la seccion *Herramientas sin info* y, si hay, buscalas en la web, escribe "
         f"`{tools_out.as_posix()}` (name, url, info) e importa con `python reels.py tools --import \"ruta\"`.", "",
-        f"Proyectos validos: {', '.join(reels.PROJECTS)} (o vacio). Acciones validas: {', '.join(reels.ACTIONS)}.",
+        (f"Proyectos validos: {', '.join(reels.PROJECTS)} (o vacio). " if reels.PROJECTS else "No hay proyectos definidos: deja project vacio. ") + f"Acciones validas: {', '.join(reels.ACTIONS)}.",
         "Reutiliza estos nombres de herramientas si coinciden (misma escritura): " + (", ".join(known[:120]) or "(ninguna aun)"), "",
     ]
     for r in batch:

@@ -1,0 +1,25 @@
+{
+ "_comentario": "Ejemplo. Copia a proyectos.json y edita: cada clave es un proyecto tuyo con sus palabras clave (sin acentos, minusculas; 'palabra*' = prefijo, 'palabra^3' = pesa x3). Opcionales: _solo_categorias (solo asigna proyecto a reels de esas categorias), _minimo (puntos minimos), _refuerzo_por_categoria ({categoria: [proyecto, puntos]}).",
+ "_minimo": 3,
+ "Mi tienda online": [
+  "shopify^4",
+  "ecommerce^4",
+  "dropshipping^4",
+  "tienda online^3",
+  "stripe^2"
+ ],
+ "Canal de YouTube": [
+  "youtube^3",
+  "shorts^2",
+  "edicion de video^3",
+  "guion*^2",
+  "miniatura*^3"
+ ],
+ "Estudios": [
+  "universidad^4",
+  "examen*^3",
+  "apuntes^3",
+  "tesis^4",
+  "flashcard*^3"
+ ]
+}
