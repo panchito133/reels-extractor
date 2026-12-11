@@ -40,7 +40,7 @@ Lo que Claude **no** puede hacer por ti: pedir la exportación de datos en tu cu
 Cosas que conviene saber:
 - La primera vez que se transcribe audio se descarga un modelo de voz (unos cientos de MB); tarda un poco.
 - Las fichas las escribe Claude Code leyendo las tandas (`/fichas`), así que necesitas Claude Code, no basta el chat normal de Claude.
-- Después de instalar Python o FFmpeg con winget hay que abrir una terminal (o reiniciar Claude Code) nueva para que los encuentre.
+- Después de instalar Python o FFmpeg con winget hay que abrir una terminal (o reiniciar Claude Code) nueva para que los encuentre. Si el instalador sigue diciendo que no encuentra FFmpeg aunque ya lo tengas, reinicia el PC: a veces el PATH apunta a una versión antigua tras una actualización de winget.
 
 ## Instalación
 

@@ -39,7 +39,9 @@ def main():
         fallo("No encuentro FFmpeg. Instalalo y vuelve a ejecutar:\n"
               "  Windows:  winget install Gyan.FFmpeg   (luego abre una terminal nueva)\n"
               "  Mac:      brew install ffmpeg\n"
-              "  Linux:    sudo apt install ffmpeg")
+              "  Linux:    sudo apt install ffmpeg\n"
+              "Si ya lo instalaste y sigue sin encontrarlo, cierra y vuelve a abrir la terminal (o el editor);\n"
+              "si aun asi falla, reinicia el PC: puede que el PATH apunte a una version antigua de FFmpeg.")
 
     paso("2/4 Creando el entorno .venv")
     if PY_VENV.exists():
