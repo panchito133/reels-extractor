@@ -114,7 +114,7 @@ def _attempt_times(con):
     """Marcas de tiempo (texto 'YYYY-MM-DD HH:MM:SS') de los intentos de las ultimas 24 h, ordenadas."""
     cutoff = (datetime.now() - timedelta(hours=WINDOW_HOURS)).strftime("%Y-%m-%d %H:%M:%S")
     times = []
-    for col in ("audio_last", "frames_last"):
+    for col in ("audio_last", "frames_last", "thumb_last"):
         times += [r[0] for r in con.execute(f"SELECT {col} FROM reels WHERE {col} >= ?", (cutoff,))]
     return sorted(times)
 
@@ -409,6 +409,123 @@ def cmd_frames(args):
     print(f"Resumen: {stats}")
     if stats["ok"]:
         print("Siguiente: leer las laminas (frames --pending) y escribir las fichas.")
+    return {**stats, "blocked": blocked}
+
+
+# ---------------- Miniaturas (galeria de la interfaz) ----------------
+def thumbs_dir():
+    d = reels.HERE / "datos" / "thumbs"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def run_ytdlp_thumb(url, outtmpl):
+    """Solo la imagen de portada (no baja el video), sin cookies."""
+    cmd = [sys.executable, "-I", "-m", "yt_dlp", "--skip-download", "--write-thumbnail", "--no-playlist", "--no-warnings",
+           "--socket-timeout", "20", "--retries", "2", "--extractor-retries", "1", "-o", outtmpl, url]
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              timeout=90, stdin=subprocess.DEVNULL, env={**__import__("os").environ, "PYTHONIOENCODING": "utf-8"})
+    except subprocess.TimeoutExpired:
+        return subprocess.CompletedProcess(cmd, 1, "", "timeout: yt-dlp tardo mas de 90s")
+    except FileNotFoundError:
+        return subprocess.CompletedProcess(cmd, 1, "", "yt-dlp no instalado")
+
+
+def shrink_thumb(src, dst, width=360):
+    """Deja la portada en un jpg de `width` px de ancho (pesa unos 20-40 KB)."""
+    import shutil
+    ff = shutil.which("ffmpeg")
+    if not ff:
+        raise RuntimeError("ffmpeg no encontrado")
+    p = subprocess.run([ff, "-loglevel", "error", "-y", "-i", str(src), "-vf", f"scale={width}:-2", "-q:v", "4", str(dst)],
+                       capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    if p.returncode or not Path(dst).exists():
+        raise RuntimeError((p.stderr or "ffmpeg no pudo reducir la imagen").strip()[-200:])
+
+
+def _thumb_candidates(con, args):
+    d = thumbs_dir()
+    rows = con.execute("""SELECT * FROM reels WHERE COALESCE(thumb_status,'') IN ('','transient') AND COALESCE(thumb_tries,0) < 3
+                          ORDER BY saved_at DESC""").fetchall()
+    rows = [r for r in rows if not (d / f"{r['code']}.jpg").exists()]
+    if args.category:
+        rows = [r for r in rows if r["category"] == args.category]
+    return rows[:args.limit] if args.limit else rows
+
+
+def cmd_thumbs(args):
+    con = reels.db()
+    root = thumbs_dir()
+    used = used_window(con)
+    room = max(0, args.daily_cap - used)
+    rows = _thumb_candidates(con, args)[:room]
+    print(f"{len(rows)} miniaturas a bajar (tope diario {args.daily_cap}, usados en 24 h: {used})"
+          + (" [simulacro: no se toca la red]" if args.dry_run else ""))
+    if args.dry_run:
+        for r in rows:
+            print(f"  {r['code']}  {r['category']:<22} @{(r['uploader'] or '-')[:16]}")
+        return
+    stats = {"ok": 0, "dead": 0, "transient": 0}
+    consecutive, blocked = 0, False
+    for i, r in enumerate(rows, 1):
+        print(f"[{i}/{len(rows)}] {r['code']} ", end="", flush=True)
+        tmp = root / "_tmp"
+        tmp.mkdir(exist_ok=True)
+        for old in tmp.glob("*"):
+            old.unlink(missing_ok=True)
+        p = run_ytdlp_thumb(r["url"], str(tmp / (r["code"] + ".%(ext)s")))
+        imgs = [f for f in sorted(tmp.glob(r["code"] + ".*")) if f.suffix.lower() in (".jpg", ".jpeg", ".png", ".webp")]
+        err = ""
+        if imgs:
+            try:
+                shrink_thumb(imgs[0], root / f"{r['code']}.jpg")
+                status = "ok"
+                consecutive = 0
+            except Exception as e:
+                status, err = "transient", f"ffmpeg: {e}"[:300]
+        else:
+            err = ((p.stderr or "").strip().splitlines()[-1:] or ["sin miniatura"])[0][:300]
+            status = classify_error(p.stderr)
+            if status in ("silent", "not_video"):
+                status = "dead" if status == "not_video" else "transient"
+        for old in tmp.glob("*"):
+            old.unlink(missing_ok=True)
+        con.execute("UPDATE reels SET thumb_status=?, thumb_tries=COALESCE(thumb_tries,0)+1, thumb_last=? WHERE code=?",
+                    (status if status != "blocked" else "", _now(), r["code"]))
+        con.commit()
+        if status == "blocked":
+            blocked = True
+            print("-> BLOQUEO")
+            print("\nINSTAGRAM HA PEDIDO LOGIN O TE LIMITA. Paro aqui para no empeorarlo.\n"
+                  f"  Detalle: {err}\n"
+                  "  Que hacer: no insistas hoy. Espera unas horas (o cambia de red) y vuelve a lanzar el mismo comando.")
+            break
+        if status == "ok":
+            stats["ok"] += 1
+            print("-> ok")
+        elif status == "dead":
+            stats["dead"] += 1
+            print("-> dead (no se reintenta)")
+        else:
+            stats["transient"] += 1
+            consecutive += 1
+            print(f"-> error temporal: {err[:80]}")
+            if consecutive >= 5:
+                print("5 errores seguidos: aborto. Revisa tu conexion o espera un rato.")
+                break
+        if i < len(rows):
+            if i % args.batch == 0:
+                pause = RNG.uniform(args.batch_pause_min, args.batch_pause_max)
+                print(f"   (pausa larga de {pause / 60:.1f} min)")
+            else:
+                pause = RNG.uniform(args.sleep_min, args.sleep_max)
+            SLEEP(pause)
+    try:
+        (root / "_tmp").rmdir()
+    except OSError:
+        pass
+    print(f"Resumen: {stats}")
     return {**stats, "blocked": blocked}
 
 

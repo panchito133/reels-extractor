@@ -17,6 +17,7 @@ from urllib.parse import parse_qs, urlparse
 
 import reels
 import reels_lote
+import reels_media
 import reels_queue
 
 WEB = Path(__file__).parent / "web" / "index.html"
@@ -36,7 +37,7 @@ def _fts_text(con, code):
     fi = con.execute("SELECT what, use, tools, project FROM fichas WHERE code=?", (code,)).fetchone()
     if fi:
         extra += [fi["what"], fi["use"], fi["tools"], fi["project"]]
-    parts = [r["caption"], r["note"], r["transcript"], r["hashtags"], r["uploader"], r["user_note"], r["category"]] + extra
+    parts = [r["code"], r["caption"], r["note"], r["transcript"], r["hashtags"], r["uploader"], r["user_note"], r["category"]] + extra
     return reels._norm(" ".join(p for p in parts if p))
 
 
@@ -95,6 +96,8 @@ def _where(p, con):
     view = p.get("view", "all")
     if view == "useful":
         w.append(USEFUL)
+    elif view == "todo":
+        w.append(TODO)
     elif view == "mine":
         w.append("EXISTS (SELECT 1 FROM fichas f WHERE f.code=r.code AND f.project!='' AND f.action!='nada')")
     if view == "fav":
@@ -106,7 +109,12 @@ def _where(p, con):
     return " AND ".join(w), args
 
 
+TODO = "EXISTS (SELECT 1 FROM fichas f WHERE f.code=r.code AND f.action IN ('probar','leer') AND f.value>=1) AND COALESCE(r.todo,'')=''"
 USEFUL = "EXISTS (SELECT 1 FROM fichas f WHERE f.code=r.code AND f.action!='nada' AND f.value>=1)"
+
+GROUPS = {"cat": "r.category",
+          "project": "COALESCE((SELECT project FROM fichas f WHERE f.code=r.code),'')",
+          "action": "COALESCE((SELECT action FROM fichas f WHERE f.code=r.code),'')"}
 
 ORDER = {
     "value": "COALESCE((SELECT value FROM fichas f WHERE f.code=r.code),0) DESC, r.saved_at DESC",
@@ -129,9 +137,26 @@ def search(con, p):
     else:
         base = "FROM reels r WHERE " + where
         order = "ORDER BY " + ORDER.get(p.get("sort", "saved"), ORDER["saved"])
+    gx = GROUPS.get(p.get("group", ""))
+    groups = None
+    if gx:
+        order = "ORDER BY " + gx + " COLLATE NOCASE, " + order[len("ORDER BY "):]
+        groups = {(g or ""): n for g, n in con.execute(f"SELECT {gx}, COUNT(*) {base} GROUP BY 1", args)}
     total = con.execute("SELECT COUNT(*) " + base, args).fetchone()[0]
     rows = con.execute(f"SELECT r.* {base} {order} LIMIT ? OFFSET ?", args + [size, page * size]).fetchall()
-    return {"total": total, "items": [_item(con, r) for r in rows]}
+    items = [_item(con, r) for r in rows]
+    for it in items:
+        if gx:
+            it["group"] = _group_of(it, p.get("group"))
+    out = {"total": total, "items": items}
+    if groups is not None:
+        out["groups"] = groups
+    return out
+
+
+def _group_of(it, g):
+    f = it.get("ficha") or {}
+    return {"cat": it["category"], "project": f.get("project", "") or "", "action": f.get("action", "") or ""}.get(g, "")
 
 
 def _tool(con, name):
@@ -242,6 +267,22 @@ def reels_md(con):
     return skills_markdown(con)
 
 
+def _has_thumb(code):
+    try:
+        return (reels_media.thumbs_dir() / f"{code}.jpg").is_file()
+    except Exception:
+        return False
+
+
+def _frames(code):
+    """Laminas de fotogramas guardadas de un reel (nombres de archivo), o []."""
+    try:
+        d = reels_media.frames_dir() / code
+        return sorted(f.name for f in d.glob("sheet*.jpg")) if d.is_dir() else []
+    except Exception:
+        return []
+
+
 def _item(con, r):
     code = r["code"]
     seen_labels, apar = set(), []
@@ -267,7 +308,26 @@ def _item(con, r):
         "favorite": bool(r["favorite"]), "seen": bool(r["seen"]), "user_note": r["user_note"] or "",
         "tags": [x[0] for x in con.execute("SELECT tag FROM tags WHERE code=? ORDER BY tag", (code,))],
         "apariciones": apar, "has_text": bool(r["caption"] or r["note"]),
+        "transcript": r["transcript"] or "", "frames": _frames(code), "todo": r["todo"] or "", "thumb": _has_thumb(code),
     }
+
+
+def related(con, code):
+    """Hasta 6 reels parecidos: comparten herramientas con este (mas herramientas en comun = mas arriba)."""
+    fi = con.execute("SELECT tools, project FROM fichas WHERE code=?", (code,)).fetchone()
+    mine = {reels.tool_key(t.strip()) for t in ((fi["tools"] if fi else "") or "").split(",") if t.strip()}
+    mine.discard("")
+    mine -= BASE_TOOLS  # Claude Code, GitHub... salen en media coleccion: no sirven para emparejar
+    scored = []
+    if mine:
+        for r in con.execute("SELECT f.code, f.what, f.tools, f.value, f.action, r.category, r.url FROM fichas f JOIN reels r ON r.code=f.code "
+                             "WHERE f.code!=? AND f.tools!=''", (code,)):
+            common = mine & {reels.tool_key(t.strip()) for t in r["tools"].split(",") if t.strip()}
+            if common:
+                scored.append((len(common), r["value"], r))
+    scored.sort(key=lambda x: (-x[0], -x[1]))
+    return {"items": [{"code": r["code"], "what": r["what"][:140], "category": r["category"], "value": r["value"],
+                       "action": r["action"], "url": r["url"], "shared": n} for n, _v, r in scored[:6]]}
 
 
 def meta(con):
@@ -284,6 +344,7 @@ def meta(con):
         "tags": q("SELECT tag, COUNT(*) FROM tags GROUP BY 1 ORDER BY 2 DESC LIMIT 80"),
         "review": con.execute("SELECT COUNT(*) FROM reels WHERE COALESCE(category_manual,'')='' AND (category='Otros' OR confidence<0.5)").fetchone()[0],
         "useful": con.execute("SELECT COUNT(*) FROM reels r WHERE " + USEFUL).fetchone()[0],
+        "todo": con.execute("SELECT COUNT(*) FROM reels r WHERE " + TODO).fetchone()[0],
         "mine": con.execute("SELECT COUNT(*) FROM fichas WHERE project!='' AND action!='nada'").fetchone()[0],
         "projects": q("SELECT project, COUNT(*) FROM fichas WHERE project!='' AND action!='nada' GROUP BY 1 ORDER BY 2 DESC"),
         "project_list": reels.PROJECTS,
@@ -321,11 +382,50 @@ def update_reel(con, code, body):
         if body["project"] and body["project"] not in reels.PROJECTS:
             raise BadRequest("proyecto invalido")
         con.execute("UPDATE fichas SET project=? WHERE code=?", (body["project"], code))
+    if "value" in body or "action" in body:
+        if con.execute("SELECT 1 FROM fichas WHERE code=?", (code,)).fetchone() is None:
+            raise BadRequest("este reel no tiene ficha")
+        if "value" in body:
+            if body["value"] not in (0, 1, 2, 3):
+                raise BadRequest("valor invalido")
+            con.execute("UPDATE fichas SET value=? WHERE code=?", (int(body["value"]), code))
+        if "action" in body:
+            if body["action"] not in reels.ACTIONS:
+                raise BadRequest("accion invalida")
+            con.execute("UPDATE fichas SET action=? WHERE code=?", (body["action"], code))
+    if "todo" in body:
+        if body["todo"] not in ("", "hecho", "descartado"):
+            raise BadRequest("estado invalido")
+        con.execute("UPDATE reels SET todo=? WHERE code=?", (body["todo"], code))
+    if "add_tag" in body:
+        t = re.sub(r"\s+", " ", str(body["add_tag"])).strip().lower()[:40]
+        if t:
+            con.execute("INSERT OR IGNORE INTO tags (code, tag) VALUES (?,?)", (code, t))
     if "category" in body:
         reels.reclassify(con, [code])
     fts_update(con, code)
     con.commit()
     return _item(con, con.execute("SELECT * FROM reels WHERE code=?", (code,)).fetchone())
+
+
+def bulk_update(con, body):
+    """Aplica el mismo cambio a varios reels (maximo 500). Devuelve cuantos se cambiaron."""
+    codes = body.get("codes")
+    ch = body.get("change")
+    if not isinstance(codes, list) or not codes or len(codes) > 500 or not isinstance(ch, dict):
+        raise BadRequest("peticion invalida")
+    allowed = {"category", "project", "todo", "seen", "favorite", "add_tag", "action", "value"}
+    if not ch or set(ch) - allowed:
+        raise BadRequest("cambio no permitido")
+    n = 0
+    for code in dict.fromkeys(str(c) for c in codes):
+        try:
+            update_reel(con, code, ch)
+            n += 1
+        except BadRequest as e:
+            if str(e) not in ("reel inexistente", "este reel no tiene ficha"):
+                raise
+    return {"changed": n}
 
 
 # ---------------- HTTP ----------------
@@ -357,6 +457,25 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if u.path == "/":
                 return self._send(200, WEB.read_bytes(), "text/html; charset=utf-8")
+            m = re.fullmatch(r"/thumbs/([\w-]+)\.jpg", u.path)
+            if m:
+                f = reels_media.thumbs_dir() / f"{m.group(1)}.jpg"
+                if f.is_file():
+                    return self._send(200, f.read_bytes(), "image/jpeg")
+                return self._send(404, {"error": "no existe"})
+            m = re.fullmatch(r"/api/related/([\w-]+)", u.path)
+            if m:
+                con = reels.db()
+                try:
+                    return self._send(200, related(con, m.group(1)))
+                finally:
+                    con.close()
+            m = re.fullmatch(r"/frames/([\w-]+)/(sheet\d+\.jpg)", u.path)
+            if m:
+                f = reels_media.frames_dir() / m.group(1) / m.group(2)
+                if f.is_file():
+                    return self._send(200, f.read_bytes(), "image/jpeg")
+                return self._send(404, {"error": "no existe"})
             con = reels.db()
             try:
                 if u.path == "/api/meta":
@@ -399,6 +518,8 @@ class Handler(BaseHTTPRequestHandler):
                 m = re.fullmatch(r"/api/tool/([a-z0-9]{1,80})", u.path)
                 if m:
                     return self._send(200, update_tool(con, m.group(1), body))
+                if u.path == "/api/bulk":
+                    return self._send(200, bulk_update(con, body))
                 if u.path == "/api/add":
                     text = body.get("text", "")
                     if not isinstance(text, str) or len(text) > 20000:

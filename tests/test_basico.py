@@ -471,6 +471,49 @@ class TestServidor(unittest.TestCase):
         with self.assertRaises(self.rs.BadRequest):
             self.rs.update_reel(self.con, "NOEXISTE", {"seen": True})
 
+    def test_estado_hecho_estrellas_y_para_hacer(self):
+        self.con.execute("INSERT INTO fichas (code,what,action,value) VALUES (?,?,?,?)", ("A0000000001", "Probar algo", "probar", 2))
+        self.con.execute("INSERT INTO fichas (code,what,action,value) VALUES (?,?,?,?)", ("A0000000002", "Solo de referencia", "referencia", 2))
+        self.con.commit()
+        s = self.rs.search
+        self.assertEqual([i["code"] for i in s(self.con, {"view": "todo"})["items"]], ["A0000000001"])
+        it = self.rs.update_reel(self.con, "A0000000001", {"todo": "hecho"})
+        self.assertEqual(it["todo"], "hecho")
+        self.assertEqual(s(self.con, {"view": "todo"})["total"], 0)               # lo hecho sale de "Para hacer"
+        it = self.rs.update_reel(self.con, "A0000000002", {"value": 3, "action": "leer"})
+        self.assertEqual((it["ficha"]["value"], it["ficha"]["action"]), (3, "leer"))
+        self.assertEqual([i["code"] for i in s(self.con, {"view": "todo"})["items"]], ["A0000000002"])
+        for bad in ({"value": 7}, {"action": "borrar"}, {"todo": "quiza"}):
+            with self.assertRaises(self.rs.BadRequest):
+                self.rs.update_reel(self.con, "A0000000002", bad)
+        with self.assertRaises(self.rs.BadRequest):                                  # A0000000003 no tiene ficha
+            self.rs.update_reel(self.con, "A0000000003", {"value": 2})
+
+    def test_agrupar_buscar_por_codigo_y_parecidos(self):
+        for code, tools in (("A0000000001", "Remotion, Claude Code"), ("A0000000002", "Remotion"), ("A0000000003", "Claude Code")):
+            self.con.execute("INSERT INTO fichas (code,what,action,tools,value) VALUES (?,?,?,?,?)", (code, "ficha " + code, "probar", tools, 2))
+        self.con.commit()
+        self.rs.fts_rebuild(self.con)
+        r = self.rs.search(self.con, {"view": "all", "group": "cat"})
+        cats = [i["group"] for i in r["items"]]
+        self.assertEqual(cats, sorted(cats, key=str.lower))                       # llegan ordenados por grupo
+        self.assertEqual(sum(r["groups"].values()), 3)
+        self.assertEqual(self.rs.search(self.con, {"view": "all", "group": "inventado"})["total"], 3)  # grupo desconocido: se ignora
+        self.assertEqual([i["code"] for i in self.rs.search(self.con, {"q": "A0000000002", "view": "all"})["items"]], ["A0000000002"])
+        rel = self.rs.related(self.con, "A0000000001")["items"]
+        self.assertEqual([x["code"] for x in rel], ["A0000000002"])               # 'Claude Code' es herramienta base: no empareja
+        self.assertEqual(self.rs.related(self.con, "A0000000003")["items"], [])
+
+    def test_acciones_en_bloque(self):
+        r = self.rs.bulk_update(self.con, {"codes": ["A0000000001", "A0000000002", "NOEXISTE"], "change": {"add_tag": "Regalo", "category": "Humor"}})
+        self.assertEqual(r["changed"], 2)
+        self.assertEqual(self.rs.search(self.con, {"tag": "regalo"})["total"], 2)
+        self.assertEqual(self.rs.search(self.con, {"cat": "Humor"})["total"], 2)
+        for bad in ({"codes": [], "change": {"seen": True}}, {"codes": ["A0000000001"], "change": {"borrar": 1}},
+                    {"codes": ["A0000000001"], "change": {}}, {"codes": "A0000000001", "change": {"seen": True}}):
+            with self.assertRaises(self.rs.BadRequest):
+                self.rs.bulk_update(self.con, bad)
+
     def test_fichas_en_busqueda_y_vistas(self):
         self.con.execute("INSERT INTO fichas (code,what,use,action,tools,project,value) VALUES (?,?,?,?,?,?,?)",
                          ("A0000000001", "Plugin para detallar partes", "Mejora tus modelos", "probar", "Blender, Roblox Studio", "Roblox", 2))

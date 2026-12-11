@@ -32,7 +32,7 @@ DB_PATH = HERE / "reels.db"
 URL_RE = re.compile(r"https?://(?:www\.)?instagram\.com/(?:[\w.]+/)?(reels?|p|tv)/([\w-]+)", re.I)
 
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 11
 
 
 def kind_of(url):
@@ -129,6 +129,15 @@ def db():
     if ver < 9:  # v9: estado de los fotogramas (reels sin voz)
         cols = [r[1] for r in con.execute("PRAGMA table_info(reels)")]
         for col, ddl in (("frames_status", "TEXT DEFAULT ''"), ("frames_tries", "INTEGER DEFAULT 0"), ("frames_last", "TEXT DEFAULT ''")):
+            if col not in cols:
+                con.execute(f"ALTER TABLE reels ADD COLUMN {col} {ddl}")
+    if ver < 10:  # v10: estado de lo que haces con cada reel (pendiente / hecho / descartado)
+        cols = [r[1] for r in con.execute("PRAGMA table_info(reels)")]
+        if "todo" not in cols:
+            con.execute("ALTER TABLE reels ADD COLUMN todo TEXT DEFAULT ''")
+    if ver < 11:  # v11: miniaturas de los reels (estado de la descarga)
+        cols = [r[1] for r in con.execute("PRAGMA table_info(reels)")]
+        for col, ddl in (("thumb_status", "TEXT DEFAULT ''"), ("thumb_tries", "INTEGER DEFAULT 0"), ("thumb_last", "TEXT DEFAULT ''")):
             if col not in cols:
                 con.execute(f"ALTER TABLE reels ADD COLUMN {col} {ddl}")
     con.execute(f"PRAGMA user_version={SCHEMA_VERSION}")
@@ -959,7 +968,7 @@ TOOL_STATUS = ("", "sirve", "instalado", "no_sirve")
 
 
 # ---------------- Proyectos del usuario (capa por encima de las categorias) ----------------
-PROJECTS = ["Estudios", "Desarrollo web", "Desarrollo software", "Roblox", "YouTube"]
+PROJECTS = ["Estudios", "Desarrollo web", "Desarrollo software", "Roblox", "YouTube", "Ecommerce"]
 PROJECT_WORDS = {
     "Roblox": ["roblox*^6", "robux^6", "luau^5", "gamedev*^4", "game dev*^4", "game development^4", "desarrollo de juegos^4",
                "godot^3", "unreal*^3", "unity*^3", "blender*^6", "modelado 3d^3", "3d model*^3", "rigging^3", "rig^2", "mesh*^2",
@@ -1194,6 +1203,11 @@ def cmd_frames(args):
     reels_media.cmd_frames(args)
 
 
+def cmd_thumbs(args):
+    import reels_media
+    return reels_media.cmd_thumbs(args)
+
+
 def cmd_tanda(args):
     import reels_media
     reels_media.cmd_tanda(args)
@@ -1312,6 +1326,18 @@ def main():
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--pending", action="store_true", help="listar los fotogramas ya bajados que faltan por leer")
     p.set_defaults(fn=cmd_frames)
+
+    p = sub.add_parser("thumbs", help="bajar la miniatura de cada reel (una peticion por reel, con pausas) para la galeria de la interfaz")
+    p.add_argument("--limit", type=int, default=40)
+    p.add_argument("--category")
+    p.add_argument("--daily-cap", type=int, default=150)
+    p.add_argument("--sleep-min", type=float, default=8)
+    p.add_argument("--sleep-max", type=float, default=18)
+    p.add_argument("--batch", type=int, default=10)
+    p.add_argument("--batch-pause-min", type=float, default=120)
+    p.add_argument("--batch-pause-max", type=float, default=240)
+    p.add_argument("--dry-run", action="store_true")
+    p.set_defaults(fn=cmd_thumbs)
 
     p = sub.add_parser("add", help="anadir reels por enlace y procesarlos (audio -> transcripcion -> fotogramas)")
     p.add_argument("links", nargs="*", help="enlaces de Instagram (reel/p/tv)")

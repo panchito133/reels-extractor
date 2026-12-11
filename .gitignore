@@ -13,3 +13,4 @@ __pycache__/
 skills.md
 .venv/
 reels.backup-*.db
+categorias.json
