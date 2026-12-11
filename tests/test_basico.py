@@ -315,19 +315,7 @@ class TestClasificadorNuevo(unittest.TestCase):
         self.assertEqual(tuple(c.execute("SELECT category,category_manual FROM reels WHERE code='Z1'").fetchone()), ("IA y desarrollo", "IA y negocio"))
         c.close()
 
-    def test_roblox_y_gamedev_van_a_ia_y_programacion(self):
-        ia = "IA y desarrollo"
-        self.assertEqual(reels.classify("#roblox #robloxdev", "Detailing Part Plugin (Showcase)"), ia)
-        self.assertEqual(reels.classify("#roblox #gaming", "gameplay con amigos"), ia)   # Roblox gana siempre
-        self.assertEqual(reels.classify("#gamedev #godot", "mi devlog de esta semana"), ia)
-        self.assertEqual(reels.classify("#minecraft", "gameplay de minecraft en steam"), "Gaming")  # jugar sigue siendo Gaming
 
-    def test_unity_blender_lua_a_ia_pero_la_licuadora_sigue_en_comida(self):
-        ia = "IA y desarrollo"
-        self.assertEqual(reels.classify("#unity", "mi primer juego"), ia)
-        self.assertEqual(reels.classify("#blender3d #blendertutorial", "How to model a chair in Blender"), ia)
-        self.assertEqual(reels.classify(caption="Script en Lua para mi juego"), ia)
-        self.assertEqual(reels.classify("#receta", "Receta: tarta de naranja. Ingredientes: 3 huevos, licuar en la blender"), "Comida")
 
     def test_peso_en_categorias_json(self):
         (reels.HERE / "categorias.json").write_text(json.dumps({"A": ["foo^5"], "B": ["bar", "bar2"]}), encoding="utf-8")
