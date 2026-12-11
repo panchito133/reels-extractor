@@ -20,6 +20,28 @@ Datos de demostración (reels inventados):
 
 ![Vista Skills: cada herramienta una vez, agrupada por proyecto, con señal de hype vs. valor](docs/ui-skills.png)
 
+## Instalar con Claude Code (sin tocar la terminal)
+
+Si ya usas [Claude Code](https://claude.com/claude-code) (la extensión de VS Code o la aplicación), puedes pedirle que lo instale por ti. Crea una carpeta vacía donde quieras tener el proyecto, ábrela en Claude Code y pega esto:
+
+```
+Instala Reels Extractor desde https://github.com/panchito133/reels-extractor en esta carpeta.
+Pasos: clona el repositorio (si no tengo git, instálalo con winget); comprueba que tengo
+Python 3.10 o superior y FFmpeg (si faltan, instálalos con winget: Python.Python.3.12 y
+Gyan.FFmpeg); ejecuta `python instalar.py` y comprueba que termina bien con `doctor`.
+Si instalaste algo con winget, avísame de que tengo que cerrar y abrir de nuevo Claude Code
+o la terminal antes de seguir. Al final dime qué tengo que hacer yo: pedir la exportación de
+mis datos de Instagram (explícamela con GUIA_EXPORT.md) y cómo arrancar la interfaz.
+Pide mi permiso antes de instalar nada.
+```
+
+Lo que Claude **no** puede hacer por ti: pedir la exportación de datos en tu cuenta de Instagram (llega por enlace al cabo de un rato) ni iniciar sesión por ti. El resto, sí.
+
+Cosas que conviene saber:
+- La primera vez que se transcribe audio se descarga un modelo de voz (unos cientos de MB); tarda un poco.
+- Las fichas las escribe Claude Code leyendo las tandas (`/fichas`), así que necesitas Claude Code, no basta el chat normal de Claude.
+- Después de instalar Python o FFmpeg con winget hay que abrir una terminal (o reiniciar Claude Code) nueva para que los encuentre.
+
 ## Instalación
 
 Necesitas Python 3.10+ y [FFmpeg](https://ffmpeg.org/) en el `PATH`. Después:
