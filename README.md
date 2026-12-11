@@ -14,6 +14,14 @@ Everything runs on your own PC. No API keys, no cloud: audio is transcribed loca
 4. **Write cards**: `python reels.py lote` prepares a batch, then Claude Code reads it and writes one card per reel (what it says, what to do with it, tools mentioned, value 0–3).
 5. **Browse** them in a local web UI (`python reels.py serve`), including a *Skills* view: every tool listed once, grouped by project, with its link, your verdict, and a "hype vs. real value" signal (mentions, GitHub stars, last commit).
 
+## Screenshots
+
+Demo data (fake reels), UI in Spanish:
+
+![Cards view](docs/ui-cards.png)
+
+![Skills view: every tool once, grouped by project, with a hype-vs-value signal](docs/ui-skills.png)
+
 ## Install
 
 You need Python 3.10+ and [FFmpeg](https://ffmpeg.org/) on your `PATH`. Then:
