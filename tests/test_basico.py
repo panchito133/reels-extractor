@@ -709,11 +709,21 @@ class TestAudio(unittest.TestCase):
 
     def test_bloqueo_frena_todo_y_no_marca_el_reel_como_muerto(self):
         order = [r[0] for r in self.con.execute("SELECT code FROM reels ORDER BY length(caption), saved_at")]
-        self.script[order[1]] = (1, "ERROR: login required, rate-limit reached")
-        self.rm.cmd_audio(self.args())
-        self.assertEqual(len(self.calls), 2)               # se paro en el 2o: no insiste con el resto
+        for c in order[1:]:                                # Instagram bloquea desde el 2o en adelante
+            self.script[c] = (1, "ERROR: login required, rate-limit reached")
+        res = self.rm.cmd_audio(self.args())
+        self.assertTrue(res["blocked"])
+        self.assertEqual(len(self.calls), 3)               # el 2o se salta, el 3o confirma el bloqueo y para
         self.assertEqual(self.status(order[1]), "")        # sigue pendiente: se podra reintentar
         self.assertEqual(self.status(order[0]), "ok")
+
+    def test_un_reel_nuevo_que_pide_login_no_frena_la_cola(self):
+        order = [r[0] for r in self.con.execute("SELECT code FROM reels ORDER BY length(caption), saved_at")]
+        self.script[order[1]] = (1, "ERROR: Instagram sent an empty media response. Check if this post is accessible")
+        res = self.rm.cmd_audio(self.args())
+        self.assertFalse(res["blocked"])
+        self.assertEqual(res["skipped"], 1)
+        self.assertEqual(len(self.calls), len(order))      # siguio con todos
 
     def _ya_fallo(self, code):
         self.con.execute("UPDATE reels SET audio_tries=1 WHERE code=?", (code,))
@@ -742,21 +752,11 @@ class TestAudio(unittest.TestCase):
 
     def test_dos_fallos_seguidos_si_son_bloqueo(self):
         order = [r[0] for r in self.con.execute("SELECT code FROM reels ORDER BY length(caption), saved_at")]
-        for c in order[:2]:
-            self._ya_fallo(c)
         for c in order:                                    # Instagram bloquea todo
             self.script[c] = (1, "HTTP Error 429: Too Many Requests")
-        self.calls.clear()
         res = self.rm.cmd_audio(self.args(limit=0))
         self.assertTrue(res["blocked"])
-        self.assertEqual(len(self.calls), 1)               # un reel nuevo que bloquea: para en seco
-
-        self.calls.clear()
-        self.con.execute("UPDATE reels SET audio_tries=1")
-        self.con.commit()
-        res = self.rm.cmd_audio(self.args(limit=0))
-        self.assertTrue(res["blocked"])
-        self.assertEqual(len(self.calls), 2)               # salta uno, el segundo tambien falla: para
+        self.assertEqual(len(self.calls), 2)               # salta el 1o, el 2o tambien falla: para
 
     def test_reel_borrado_no_se_reintenta(self):
         order = [r[0] for r in self.con.execute("SELECT code FROM reels ORDER BY length(caption), saved_at")]
@@ -949,10 +949,11 @@ class TestAuto(TestAudio):
     def test_auto_espera_bloqueo_y_termina(self):
         self.rm.run_ytdlp_video = lambda url, o: __import__("subprocess").CompletedProcess([], 0, "", "")
         self.rm.load_model = lambda name: type("M", (), {"transcribe": lambda s, p, beam_size, vad_filter: ([type("S", (), {"text": "hola " * 10})()], type("I", (), {"language": "es"})())})()
-        self.script["R0000000000"] = (1, "ERROR: login required; rate-limit")   # primer intento: bloqueo
+        for c in [r[0] for r in self.con.execute("SELECT code FROM reels")]:
+            self.script[c] = (1, "ERROR: login required; rate-limit")          # primer intento: bloqueo en todos
         a = argparse.Namespace(categories=["IA y desarrollo"], limit=3, block_wait=3, max_blocks=4, frames=12, daily_cap=100,
                                sleep_min=8, sleep_max=18, batch=10, batch_pause_min=1, batch_pause_max=2, model="base", beam=2, keep_audio=False)
-        self.rm.SLEEP = lambda sec: (self.sleeps.append(sec), self.script.clear())   # tras esperar, el bloqueo se levanta
+        self.rm.SLEEP = lambda sec: (self.sleeps.append(sec), self.script.clear() if sec == 3 * 3600 else None)   # tras esperar, el bloqueo se levanta
         self.rm.cmd_auto(a)
         self.assertIn(3 * 3600, self.sleeps)                      # espero 3 h tras el bloqueo
         left = self.con.execute("SELECT COUNT(*) FROM reels WHERE COALESCE(audio_status,'') IN ('','transient')").fetchone()[0]

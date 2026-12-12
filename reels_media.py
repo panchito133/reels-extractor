@@ -179,12 +179,12 @@ def cmd_audio(args):
         con.execute("UPDATE reels SET audio_status=?, audio_error=?, audio_tries=COALESCE(audio_tries,0)+1, audio_last=? WHERE code=?",
                     (status if status != "blocked" else "", err, _now(), r["code"]))
         con.commit()
-        if status == "blocked" and (r["audio_tries"] or 0) > 0 and not last_blocked:
-            # ya fallo antes con este mismo reel: lo mas probable es que ESE reel pida login (privado o
-            # restringido), no que Instagram te limite. Se salta; si el siguiente tambien falla, se para.
+        if status == "blocked" and not last_blocked and ((r["audio_tries"] or 0) > 0 or i < len(rows)):
+            # un solo fallo suelto (y no el unico reel nuevo de la tanda): lo mas probable es que ESE reel pida login (privado o restringido),
+            # no que Instagram te limite. Se salta; si el siguiente tambien falla, es un bloqueo real y se para.
             last_blocked = True
             stats["skipped"] = stats.get("skipped", 0) + 1
-            print("-> falla otra vez (este reel pide login?): lo salto y pruebo el siguiente")
+            print("-> falla (este reel pide login?): lo salto y pruebo el siguiente")
         elif status == "blocked":
             blocked = True
             print("-> BLOQUEO")
