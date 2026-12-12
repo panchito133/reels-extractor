@@ -28,14 +28,35 @@ def used_keys():
 
 
 def web_keys():
+    """Textos de la interfaz: _('...') en web/app.js y texto fijo (nodos, placeholder, title, aria-label) de web/index.html."""
     import re
+    from html.parser import HTMLParser
     keys = {}
-    f = HERE / "web" / "index.html"
-    if f.exists():
-        for m in re.finditer(r"""\b_\(\s*(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"|`((?:[^`\\]|\\.)*)`)""", f.read_text(encoding="utf-8")):
+    js = HERE / "web" / "app.js"
+    if js.exists():
+        for m in re.finditer(r"""\b_\(\s*(?:'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)")""", js.read_text(encoding="utf-8")):
             s = next(g for g in m.groups() if g is not None)
             s = s.replace("\\'", "'").replace('\\"', '"').replace("\\n", "\n")
-            keys.setdefault(s, "web/index.html")
+            keys.setdefault(s, "web/app.js")
+    html = HERE / "web" / "index.html"
+    if html.exists():
+        class P(HTMLParser):
+            skip = False
+
+            def handle_starttag(self, tag, attrs):
+                self.skip = tag in ("script", "style")
+                for k, v in attrs:
+                    if k in ("placeholder", "title", "aria-label") and v and v.strip():
+                        keys.setdefault(v.strip(), "web/index.html")
+
+            def handle_endtag(self, tag):
+                self.skip = False
+
+            def handle_data(self, data):
+                t = data.strip()
+                if t and not self.skip and re.search(r"[A-Za-z]", t):
+                    keys.setdefault(t, "web/index.html")
+        P().feed(html.read_text(encoding="utf-8"))
     return keys
 
 

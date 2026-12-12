@@ -20,9 +20,19 @@ Everything runs on your own PC. No API keys, no cloud: audio is transcribed loca
 
 Demo data (made-up reels):
 
-![Cards view](docs/ui-cards.png)
+![Cards view with the To do queue](docs/ui-cards.png)
 
-![Skills view: every tool once, grouped by project, with a hype vs. value signal](docs/ui-skills.png)
+![Triage mode: one card at a time, keyboard only](docs/ui-triage.png)
+
+![Skills tab: every tool once, grouped by project, with a hype vs. value signal](docs/ui-skills.png)
+
+## A quick tour of the interface
+
+- **Two tabs.** *Reels* (your cards) and *Skills* (every tool once). In Reels, *To do* is the default queue: useful reels you haven't marked done or dismissed yet.
+- **Triage mode** (`▶ Triage` or the `t` key): one card at a time, keyboard only. `d` done · `x` dismiss · `f` favorite · `j` skip · `k` back · `z` undo. Marking 200 reels takes minutes.
+- **Every card** keeps only what you use most visible (done, dismiss, favorite); category, notes, tags and the rest live in the `⋯` menu. Marking a card done or dismissed offers an *Undo*.
+- **Skills** opens on *Undecided*, so deciding "useful to me / installed it / not useful" becomes a short queue.
+- **Settings** (`⚙`): language (English/Spanish), light/dark/auto theme, comfortable/compact density. Press `?` for all keyboard shortcuts.
 
 ## Install with Claude Code (no terminal needed)
 

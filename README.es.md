@@ -18,11 +18,21 @@ Todo funciona en tu propio PC. Sin claves de API ni nube: el audio se transcribe
 
 ## Capturas
 
-Datos de demostración (reels inventados):
+Datos de demostración (reels inventados, interfaz en inglés):
 
-![Vista de tarjetas](docs/ui-cards.png)
+![Vista de tarjetas con la cola Para hacer](docs/ui-cards.png)
 
-![Vista Skills: cada herramienta una vez, agrupada por proyecto, con señal de hype vs. valor](docs/ui-skills.png)
+![Modo triaje: una tarjeta cada vez, solo con el teclado](docs/ui-triage.png)
+
+![Pestaña Skills: cada herramienta una vez, agrupada por proyecto, con señal de hype vs. valor](docs/ui-skills.png)
+
+## Un paseo por la interfaz
+
+- **Dos pestañas.** *Reels* (tus fichas) y *Skills* (cada herramienta una vez). En Reels, *Para hacer* es la cola por defecto: reels útiles que aún no has marcado como hechos o descartados.
+- **Modo triaje** (`▶ Triaje` o la tecla `t`): una ficha cada vez, solo con el teclado. `d` hecho · `x` descartar · `f` favorito · `j` saltar · `k` volver · `z` deshacer. Despachar 200 reels es cosa de minutos.
+- **Cada tarjeta** deja a la vista solo lo que más usas (hecho, descartar, favorito); categoría, nota, etiquetas y lo demás están en el menú `⋯`. Al marcar hecho o descartar aparece un aviso con *Deshacer*.
+- **Skills** se abre en *Sin decidir*, de modo que decidir "me sirve / lo instalé / no me sirve" es una cola corta.
+- **Ajustes** (`⚙`): idioma (inglés/español), tema claro/oscuro/automático y densidad cómoda/compacta. Con `?` ves todos los atajos.
 
 ## Instalar con Claude Code (sin tocar la terminal)
 

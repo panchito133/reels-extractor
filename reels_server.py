@@ -22,7 +22,9 @@ import reels_media
 import reels_queue
 from i18n import _
 
-WEB = Path(__file__).parent / "web" / "index.html"
+WEB_DIR = Path(__file__).parent / "web"
+WEB = WEB_DIR / "index.html"
+STATIC = {"/style.css": ("style.css", "text/css; charset=utf-8"), "/app.js": ("app.js", "text/javascript; charset=utf-8")}
 PAGE_MAX = 100
 MAX_BODY = 64 * 1024
 
@@ -294,7 +296,7 @@ def _item(con, r):
         elif sg["source"] == "chat":
             label, kind = sg["chat"], "chat"
         else:
-            label, kind = "guardados", "guardados"
+            label, kind = _("guardados"), "guardados"
         if label and (kind, label) not in seen_labels:
             seen_labels.add((kind, label))
             apar.append({"kind": kind, "label": label})
@@ -457,7 +459,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'")
+        self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:")
         self.end_headers()
         self.wfile.write(data)
 
@@ -469,6 +471,9 @@ class Handler(BaseHTTPRequestHandler):
             if u.path == "/":
                 html = WEB.read_text(encoding="utf-8").replace('<html lang="es">', f'<html lang="{i18n.get_lang()}">', 1)
                 return self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
+            if u.path in STATIC:
+                name, ctype = STATIC[u.path]
+                return self._send(200, (WEB_DIR / name).read_bytes(), ctype)
             if u.path == "/api/i18n":
                 return self._send(200, {"lang": i18n.get_lang(), "strings": i18n.catalog()})
             m = re.fullmatch(r"/thumbs/([\w-]+)\.jpg", u.path)
@@ -534,6 +539,12 @@ class Handler(BaseHTTPRequestHandler):
                     return self._send(200, update_tool(con, m.group(1), body))
                 if u.path == "/api/bulk":
                     return self._send(200, bulk_update(con, body))
+                if u.path == "/api/lang":
+                    try:
+                        i18n.set_lang(body.get("code", ""))
+                    except ValueError:
+                        raise BadRequest(_("idioma no soportado"))
+                    return self._send(200, {"lang": i18n.get_lang()})
                 if u.path == "/api/add":
                     text = body.get("text", "")
                     if not isinstance(text, str) or len(text) > 20000:
