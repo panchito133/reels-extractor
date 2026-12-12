@@ -1,81 +1,87 @@
 # Reels Extractor
 
-Convierte los reels de Instagram que guardaste (o te pasaron por un chat) en **fichas** cortas y buscables, para no tener que volver a ver cientos de vídeos y acordarte de qué herramienta, repo o consejo valía la pena.
+🌐 **English** · [Español](README.es.md)
 
-Todo funciona en tu propio PC. Sin claves de API ni nube: el audio se transcribe en local con `faster-whisper` y las fichas las escribe tu propia suscripción de Claude Code.
+Turn the Instagram reels you saved (or that friends sent you in a chat) into short, searchable **cards**, so you never have to rewatch hundreds of videos to remember which tool, repo or tip was worth keeping.
 
-## Qué hace
+Everything runs on your own PC. No API keys, no cloud: audio is transcribed locally with `faster-whisper`, and the cards are written by your own Claude Code subscription.
 
-1. **Importa** tus reels guardados o los enlaces de un chat desde una exportación de datos de Instagram, un archivo JSON o un `links.txt`.
-2. **Descarga solo el audio** (despacio, con pausas y espera automática si Instagram te limita) y lo **transcribe** en local. A los reels sin voz se les extraen unos fotogramas para poder leer el texto en pantalla.
-3. **Clasifica** cada reel (reglas + Naive Bayes; tus correcciones manuales nunca se pisan).
-4. **Escribe las fichas**: `python reels.py lote` prepara una tanda, y Claude Code la lee y escribe una ficha por reel (qué dice, qué hacer con él, herramientas mencionadas, valor de 0 a 3).
-5. **Explora** todo en una interfaz web local (`python reels.py serve`), incluida la vista *Skills*: cada herramienta una sola vez, agrupada por proyecto, con su enlace, tu veredicto y una señal de "hype vs. valor real" (menciones, estrellas de GitHub, último commit).
+> **Language note:** the command-line help, the web UI and the card format are currently in **Spanish**. The tool works with reels in any language (the transcription language is auto-detected). English UI is not done yet.
 
-## Capturas
+## What it does
 
-Datos de demostración (reels inventados):
+1. **Imports** your saved reels or the links from a chat, from an Instagram data export, a JSON file or a plain `links.txt`.
+2. **Downloads audio only** (slowly, with pauses and automatic back-off when Instagram rate-limits you) and **transcribes** it locally. Reels with no speech get a few frames extracted instead, so the on-screen text can be read.
+3. **Classifies** each reel (rules + Naive Bayes; your manual corrections are never overwritten).
+4. **Writes the cards:** `python reels.py lote` prepares a batch, then Claude Code reads it and writes one card per reel (what it says, what to do with it, tools mentioned, a value from 0 to 3).
+5. **Browse** everything in a local web UI (`python reels.py serve`), including a *Skills* view: every tool listed once, grouped by project, with its link, your verdict and a "hype vs. real value" signal (mentions, GitHub stars, last commit).
 
-![Vista de tarjetas](docs/ui-cards.png)
+## Screenshots
 
-![Vista Skills: cada herramienta una vez, agrupada por proyecto, con señal de hype vs. valor](docs/ui-skills.png)
+Demo data (made-up reels):
 
-## Instalar con Claude Code (sin tocar la terminal)
+![Cards view](docs/ui-cards.png)
 
-Si ya usas [Claude Code](https://claude.com/claude-code) (la extensión de VS Code o la aplicación), puedes pedirle que lo instale por ti. Crea una carpeta vacía donde quieras tener el proyecto, ábrela en Claude Code y pega esto:
+![Skills view: every tool once, grouped by project, with a hype vs. value signal](docs/ui-skills.png)
+
+## Install with Claude Code (no terminal needed)
+
+If you already use [Claude Code](https://claude.com/claude-code) (the VS Code extension or the app), you can ask it to install this for you. Create an empty folder where you want the project, open it in Claude Code and paste this:
 
 ```
-Instala Reels Extractor desde https://github.com/panchito133/reels-extractor en esta carpeta.
-Pasos: clona el repositorio (si no tengo git, instálalo con winget); comprueba que tengo
-Python 3.10 o superior y FFmpeg (si faltan, instálalos con winget: Python.Python.3.12 y
-Gyan.FFmpeg); ejecuta `python instalar.py` y comprueba que termina bien con `doctor`.
-Si instalaste algo con winget, avísame de que tengo que cerrar y abrir de nuevo Claude Code
-o la terminal antes de seguir. Al final dime qué tengo que hacer yo: pedir la exportación de
-mis datos de Instagram (explícamela con GUIA_EXPORT.md) y cómo arrancar la interfaz.
-Pide mi permiso antes de instalar nada.
+Install Reels Extractor from https://github.com/panchito133/reels-extractor into this folder.
+Steps: clone the repository (if I don't have git, install it with winget); check that I have
+Python 3.10 or newer and FFmpeg (if missing, install them with winget: Python.Python.3.12 and
+Gyan.FFmpeg); run `python instalar.py` and confirm it finishes OK with `doctor`.
+If you installed anything with winget, tell me I must close and reopen Claude Code or the
+terminal before continuing. At the end, tell me what I need to do myself: request my
+Instagram data export (explain it using EXPORT_GUIDE.md) and how to start the interface.
+Ask my permission before installing anything.
 ```
 
-Lo que Claude **no** puede hacer por ti: pedir la exportación de datos en tu cuenta de Instagram (llega por enlace al cabo de un rato) ni iniciar sesión por ti. El resto, sí.
+What Claude **cannot** do for you: request the data export from your Instagram account (it arrives as a link after a while) or log in for you. Everything else, it can.
 
-Cosas que conviene saber:
-- La primera vez que se transcribe audio se descarga un modelo de voz (unos cientos de MB); tarda un poco.
-- Las fichas las escribe Claude Code leyendo las tandas (`/fichas`), así que necesitas Claude Code, no basta el chat normal de Claude.
-- Después de instalar Python o FFmpeg con winget hay que abrir una terminal (o reiniciar Claude Code) nueva para que los encuentre. Si el instalador sigue diciendo que no encuentra FFmpeg aunque ya lo tengas, reinicia el PC: a veces el PATH apunta a una versión antigua tras una actualización de winget.
+Good to know:
+- The first time audio is transcribed, a speech model (a few hundred MB) is downloaded; this takes a while.
+- The cards are written by Claude Code reading the batches (`/fichas`), so you need Claude Code, not just the regular Claude chat.
+- After installing Python or FFmpeg with winget, open a new terminal (or restart Claude Code) so it can find them. If the installer still says it can't find FFmpeg even though you have it, restart your PC: sometimes the `PATH` points to an old version after a winget update.
 
-## Instalación
+## Installation
 
-Necesitas Python 3.10+ y [FFmpeg](https://ffmpeg.org/) en el `PATH`. Después:
+You need Python 3.10+ and [FFmpeg](https://ffmpeg.org/) on your `PATH`. Then:
 
 ```
 python instalar.py
 ```
 
-Crea un `.venv`, instala todo y ejecuta una comprobación de salud (`doctor`). A partir de ahí usa el Python del entorno (`.venv\Scripts\python` en Windows, `.venv/bin/python` en el resto).
+It creates a `.venv`, installs everything and runs a health check (`doctor`). From then on, use the environment's Python (`.venv\Scripts\python` on Windows, `.venv/bin/python` elsewhere).
 
-## Primeros pasos
+Tested on Windows 11 with Python 3.10+. Other systems should work but are untested.
 
-1. Pide la exportación de tus datos de Instagram (guardados y/o mensajes, en JSON). Paso a paso en [GUIA_EXPORT.md](GUIA_EXPORT.md).
-2. `python reels.py import export.zip` (o prueba con datos falsos: `python reels.py import sample/`)
-3. `python reels.py auto`: baja el audio despacio y lo transcribe en local, esperando a que pasen los bloqueos y el tope diario.
-4. `python reels.py lote` y luego `/fichas` en Claude Code para escribir las fichas (ver [FICHAS.md](FICHAS.md)).
-5. `python reels.py serve` y abre la interfaz en http://localhost:8765
+## Getting started
 
-Un reel suelto: `python reels.py add <enlace-del-reel>`. Una tanda manual: `python reels.py tanda --limit 10`.
+1. Request your Instagram data export (saved posts and/or messages, as JSON). Step by step in [EXPORT_GUIDE.md](EXPORT_GUIDE.md).
+2. `python reels.py import export.zip` (or try it with fake data: `python reels.py import sample/`)
+3. `python reels.py auto`: downloads audio slowly and transcribes it locally, waiting out blocks and the daily cap.
+4. `python reels.py lote`, then `/fichas` in Claude Code to write the cards (see [FICHAS.md](FICHAS.md); it is written in Spanish, and the cards come out in Spanish).
+5. `python reels.py serve` and open the interface at http://localhost:8765
 
-## Hazlo tuyo: categorías y proyectos
+A single reel: `python reels.py add <reel-link>`. A manual batch: `python reels.py tanda --limit 10`.
 
-- **Categorías** (el tema de cada reel): `python reels.py categories --init` crea `categorias.json` con las de fábrica. Edita nombres y palabras clave a tu gusto y ejecuta `python reels.py classify`. Tus correcciones manuales en la interfaz enseñan al clasificador.
-- **Proyectos** (tus propios objetivos, una capa por encima de las categorías, opcional): copia `proyectos.ejemplo.json` a `proyectos.json` y escribe tus proyectos con sus palabras clave. Sin ese archivo simplemente no hay proyectos.
+## Make it yours: categories and projects
 
-Ambos archivos están en `.gitignore`, así que tu configuración sigue siendo tuya.
+- **Categories** (the topic of each reel): `python reels.py categories --init` creates `categorias.json` with the factory defaults. Edit the names and keywords to taste and run `python reels.py classify`. Your manual corrections in the interface teach the classifier.
+- **Projects** (your own goals, an optional layer on top of categories): copy `proyectos.ejemplo.json` to `proyectos.json` and write your projects with their keywords. Without that file there are simply no projects.
 
-## Con educación hacia Instagram
+Both files are in `.gitignore`, so your configuration stays yours.
 
-Las descargas tienen tope (150 por cada 24 h por defecto), van espaciadas y se detienen tras varios bloqueos seguidos. Si te bloquean, espera unas horas o cambia de red; no uses tu propia cuenta ni una VPN para saltártelo. No ejecutes `auto` en dos equipos a la vez.
+## Being polite to Instagram
 
-## Privacidad
+Downloads are capped (150 per rolling 24 h by default), spaced out, and stop after several blocks in a row. If you get blocked, wait a few hours or switch network; don't use your own account or a VPN to get around it. Don't run `auto` on two machines at once.
 
-Tu base de datos, transcripciones, medios descargados y exportaciones se quedan en local y están en `.gitignore` (`*.db`, `*.csv`, `datos/`, `report.html`). No los subas.
+## Privacy
+
+Your database, transcripts, downloaded media and exports stay local and are git-ignored (`*.db`, `*.csv`, `datos/`, `report.html`). Don't commit them.
 
 ## Tests
 
@@ -83,10 +89,10 @@ Tu base de datos, transcripciones, medios descargados y exportaciones se quedan 
 python -m unittest discover tests
 ```
 
-## Licencia
+## License
 
 [MIT](LICENSE) © Panchorus
 
-## Estado
+## Status
 
-Proyecto personal, usado a diario por su autor. Úsalo bajo tu responsabilidad y respeta las condiciones de uso de Instagram.
+Personal project, used daily by its author. Use at your own risk and respect Instagram's terms of service.

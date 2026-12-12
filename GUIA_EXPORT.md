@@ -1,5 +1,7 @@
 # Como conseguir tus reels guardados de Instagram
 
+🌐 [English](EXPORT_GUIDE.md) · **Español**
+
 Reels Extractor parte de un **export de tus datos de Instagram**: Instagram te prepara un archivo con tus guardados y tus mensajes, y de ahi sacamos los enlaces de los reels. Es oficial, gratuito y no necesita contrasena en esta herramienta.
 
 > Los nombres de los menus cambian de vez en cuando. Si no coinciden exactamente, busca los equivalentes.
