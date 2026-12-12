@@ -10,8 +10,10 @@ import re
 from datetime import datetime
 from pathlib import Path
 
+import i18n
 import reels
 import reels_media
+from i18n import _
 
 MAX_TRANSCRIPT = 3500
 MAX_CAPTION = 700
@@ -57,31 +59,40 @@ def build(con, limit=15, category=None):
     fichas_out = d / f"fichas_{stamp}.jsonl"
     tools_out = d / f"tools_{stamp}.jsonl"
     known = sorted({t.strip() for (x,) in con.execute("SELECT tools FROM fichas WHERE tools!=''") for t in x.split(",") if t.strip()}, key=str.lower)
+    en = i18n.get_lang() == "en"
+    guide = "FICHAS.md" if en else "FICHAS.es.md"
+    actions = "try, read, inspiration, reference, none" if en else ", ".join(reels.ACTIONS)
+    proyectos = (_("Proyectos validos: {p} (o vacio). ", p=", ".join(reels.PROJECTS)) if reels.PROJECTS
+                 else _("No hay proyectos definidos: deja project vacio. "))
+    acciones = _("Acciones validas: {a}.", a=actions)
+    if en:
+        acciones += " " + _("Tambien se aceptan los valores internos en espanol: {a}.", a=", ".join(reels.ACTIONS))
     lines = [
-        f"# Lote de fichas ({len(batch)} reels) - {stamp}", "",
-        "Lee `FICHAS.md` (criterios y formato) y haz esto:", "",
-        f"1. Escribe UNA ficha por reel, en JSON de una linea cada una, en `{fichas_out.as_posix()}`.",
-        f"2. Importa: `python reels.py fichas --import \"{fichas_out.as_posix()}\"`",
-        "3. Al final, mira la seccion *Herramientas sin info* y, si hay, buscalas en la web, escribe "
-        f"`{tools_out.as_posix()}` (name, url, info) e importa con `python reels.py tools --import \"ruta\"`.", "",
-        (f"Proyectos validos: {', '.join(reels.PROJECTS)} (o vacio). " if reels.PROJECTS else "No hay proyectos definidos: deja project vacio. ") + f"Acciones validas: {', '.join(reels.ACTIONS)}.",
-        "Reutiliza estos nombres de herramientas si coinciden (misma escritura): " + (", ".join(known[:120]) or "(ninguna aun)"), "",
+        _("# Lote de fichas ({n} reels) - {stamp}", n=len(batch), stamp=stamp), "",
+        _("Lee `{guide}` (criterios y formato) y haz esto:", guide=guide), "",
+        _("Idioma de las fichas: espanol (escribe `what` y `use` en espanol)."), "",
+        _("1. Escribe UNA ficha por reel, en JSON de una linea cada una, en `{f}`.", f=fichas_out.as_posix()),
+        _("2. Importa: `python reels.py fichas --import \"{f}\"`", f=fichas_out.as_posix()),
+        _("3. Al final, mira la seccion *Herramientas sin info* y, si hay, buscalas en la web, escribe "
+          "`{f}` (name, url, info) e importa con `python reels.py tools --import \"ruta\"`.", f=tools_out.as_posix()), "",
+        proyectos + acciones,
+        _("Reutiliza estos nombres de herramientas si coinciden (misma escritura): ") + (", ".join(known[:120]) or _("(ninguna aun)")), "",
     ]
     for r in batch:
-        lines += [f"## {r['code']}", f"- categoria: {r['category']} | cuenta: @{r['uploader'] or '-'} | origen: {r['source'] or '-'}"]
+        lines += [f"## {r['code']}", _("- categoria: {c} | cuenta: @{u} | origen: {o}", c=r["category"], u=r["uploader"] or "-", o=r["source"] or "-")]
         cap = re.sub(r"\s+", " ", r["caption"] or r["note"] or "").strip()
         if cap:
-            lines.append(f"- caption: {cap[:MAX_CAPTION]}")
+            lines.append(_("- caption: {t}", t=cap[:MAX_CAPTION]))
         if r["transcript"]:
-            lines.append(f"- VOZ (transcripcion automatica, puede tener errores): {r['transcript'][:MAX_TRANSCRIPT]}")
+            lines.append(_("- VOZ (transcripcion automatica, puede tener errores): {t}", t=r["transcript"][:MAX_TRANSCRIPT]))
         elif r["frames_status"] == "ok":
             sheets = sorted((reels_media.frames_dir() / r["code"]).glob("sheet*.jpg"))
-            lines.append("- SIN VOZ: lee estas laminas de fotogramas con la herramienta de leer imagenes y resume lo que se ve:")
+            lines.append(_("- SIN VOZ: lee estas laminas de fotogramas con la herramienta de leer imagenes y resume lo que se ve:"))
             lines += [f"  - {s.as_posix()}" for s in sheets]
         lines.append("")
     missing = tools_without_info(con)
-    lines += ["## Herramientas sin info", ""]
-    lines += ([f"- {n}" for n in missing] if missing else ["(ninguna)"])
+    lines += [_("## Herramientas sin info"), ""]
+    lines += ([f"- {n}" for n in missing] if missing else [_("(ninguna)")])
     (d / "lote.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     return {"batch": len(batch), "ready": total_ready, "waiting": waiting, "tools_missing": len(missing),
             "file": str(d / "lote.md"), "fichas_out": str(fichas_out)}
@@ -93,8 +104,8 @@ def cmd_lote(args):
         info = build(con, args.limit, args.category)
     finally:
         con.close()
-    print(f"Lote preparado: {info['batch']} reels (listos en total: {info['ready']}; esperando audio: {info['waiting']}; "
-          f"herramientas sin info: {info['tools_missing']})")
-    print(f"Archivo: {info['file']}")
+    print(_("Lote preparado: {batch} reels (listos en total: {ready}; esperando audio: {waiting}; herramientas sin info: {tools})",
+            batch=info["batch"], ready=info["ready"], waiting=info["waiting"], tools=info["tools_missing"]))
+    print(_("Archivo: {f}", f=info["file"]))
     if info["batch"]:
-        print("Siguiente: abre Claude Code en esta carpeta y escribe  /fichas")
+        print(_("Siguiente: abre Claude Code en esta carpeta y escribe  /fichas"))

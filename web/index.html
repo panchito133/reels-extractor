@@ -214,13 +214,31 @@ body.lay-grid header .wrap{max-width:1600px}
   <button id="totop" title="Volver arriba">↑</button>
   <div id="bulk"></div>
   <div id="modal"><div class="box" id="mbox"></div></div>
-  <div class="hint">Atajos: j / k mover &nbsp; espacio ver mas/menos &nbsp; f favorito &nbsp; v visto &nbsp; d hecho &nbsp; x descartar &nbsp; c confirmar categoria &nbsp; o abrir en Instagram &nbsp; / buscar</div>
+  <div class="hint" id="shortcuts"></div>
 </main>
 </div>
-<script>
+<script type="module">
+// Idioma: el diccionario (espanol -> idioma activo) se carga ANTES de pintar nada; en espanol viene vacio.
+let I18N = {};
+try { I18N = (await (await fetch('/api/i18n')).json()).strings || {}; } catch (e) {}
+const _ = (s, v) => {
+  let t = Object.prototype.hasOwnProperty.call(I18N, s) ? I18N[s] : s;
+  return v ? t.replace(/\{(\w+)\}/g, (m, k) => k in v ? v[k] : m) : t;
+};
+const LOCALE = document.documentElement.lang || 'en';
+function trStatic() {  // texto estatico del marcado: traduce nodos de texto y atributos cuyo texto (recortado) esta en el diccionario
+  const has = k => k && Object.prototype.hasOwnProperty.call(I18N, k);
+  const tr = x => { const k = x.trim(); return has(k) ? x.replace(k, () => I18N[k]) : x; };
+  const w = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT), nodes = [];
+  while (w.nextNode()) if (!/^(SCRIPT|STYLE)$/.test(w.currentNode.parentNode.tagName)) nodes.push(w.currentNode);
+  nodes.forEach(n => { n.nodeValue = tr(n.nodeValue); });
+  document.querySelectorAll('[placeholder],[title],[aria-label]').forEach(e => ['placeholder', 'title', 'aria-label'].forEach(a => { if (e.hasAttribute(a)) e.setAttribute(a, tr(e.getAttribute(a))); }));
+  document.title = tr(document.title);
+}
 const $ = s => document.querySelector(s);
 const S = {group:'', collapsed:new Set(), layout:'cards', checked:new Set(), lastChk:-1, q:'', cat:'', project:'', origin:'', sort:'value', tag:'', action:'', toolstatus:'', quality:'', view:'useful', page:0, items:[], total:0, sel:-1, meta:null};
 const SIZE = 40;
+$('#shortcuts').textContent = _('Atajos: j / k mover · espacio ver mas/menos · f favorito · v visto · d hecho · x descartar · c confirmar categoria · o abrir en Instagram · / buscar');
 const FKEYS = ['cat', 'origin', 'sort', 'project', 'tag', 'action', 'toolstatus', 'quality'];
 const FDEF = {sort:'value'};
 const HKEYS = ['view', 'q', 'group', ...FKEYS];
@@ -261,8 +279,8 @@ const el = (tag, props={}, ...kids) => {
   kids.flat().forEach(k => e.append(k));
   return e;
 };
-const ACT = {probar:'Probar', leer:'Leer', inspiracion:'Inspiracion', referencia:'Guardar de referencia', nada:'Sin valor'};
-const ACT_SEL = {probar:'Probar', leer:'Leer', inspiracion:'Inspiracion', referencia:'Referencia', nada:'Sin valor'};
+const ACT = {probar:_('Probar'), leer:_('Leer'), inspiracion:_('Inspiracion'), referencia:_('Guardar de referencia'), nada:_('Sin valor')};  // clave interna en espanol, etiqueta traducida
+const ACT_SEL = {probar:_('Probar'), leer:_('Leer'), inspiracion:_('Inspiracion'), referencia:_('Referencia'), nada:_('Sin valor')};
 const words = () => (S.q.match(/[\p{L}\p{N}]+/gu) || []).filter(w => w.length > 1);
 function hl(text) {  // texto -> nodos con <mark>, sin innerHTML (el texto viene de Instagram)
   const w = words();
@@ -273,7 +291,7 @@ function hl(text) {  // texto -> nodos con <mark>, sin innerHTML (el texto viene
 
 async function loadMeta() {
   const m = S.meta = await api('/api/meta');
-  const views = [['todo','Para hacer',m.todo],['useful','Lo util',m.useful],['mine','Para mi proyecto',m.mine],['all','Todos',m.total],['review','Por revisar',m.review],['fav','Favoritos',m.favorites],['unseen','Sin ver',m.unseen],['skills','Skills',S.nskills]];
+  const views = [['todo',_('Para hacer'),m.todo],['useful',_('Lo util'),m.useful],['mine',_('Para mi proyecto'),m.mine],['all',_('Todos'),m.total],['review',_('Por revisar'),m.review],['fav',_('Favoritos'),m.favorites],['unseen',_('Sin ver'),m.unseen],['skills',_('Skills'),S.nskills]];
   $('#views').replaceChildren(...views.map(([v, label, n]) => {
     const b = el('button', {className:'chip' + (S.view === v ? ' on' : '')}, label, el('span', {className:'count', textContent:n}));
     b.onclick = () => { S.view = v; S.page = 0; refresh(); };
@@ -283,17 +301,17 @@ async function loadMeta() {
     sel.replaceChildren(el('option', {value:'', textContent:first}), ...opts.map(([v, t]) => el('option', {value:v, textContent:t})));
     sel.value = cur;
   };
-  fill($('#cat'), 'Todas las categorias', m.category_counts.map(c => [c.name, `${c.name} (${c.count})`]), S.cat);
-  fill($('#origin'), 'Todo el origen', [
+  fill($('#cat'), _('Todas las categorias'), m.category_counts.map(c => [c.name, `${c.name} (${c.count})`]), S.cat);
+  fill($('#origin'), _('Todo el origen'), [
     ...m.sources.map(s => ['src:' + s.name, `${s.name} (${s.count})`]),
-    ...m.collections.map(c => ['col:' + c.name, `Coleccion: ${c.name} (${c.count})`]),
-    ...m.chats.map(c => ['chat:' + c.name, `Chat: ${c.name} (${c.count})`])], S.origin);
-  fill($('#action'), 'Cualquier accion', m.actions.map(a => [a.name, `${ACT[a.name] || a.name} (${a.count})`]), S.action);
-  fill($('#project'), 'Todos los proyectos', m.project_list.map(n => [n, n + ' (' + ((m.projects.find(x => x.name === n) || {}).count || 0) + ')']), S.project);
-  fill($('#tag'), 'Todas las etiquetas', m.tags.map(t => [t.name, `${t.name} (${t.count})`]), S.tag);
+    ...m.collections.map(c => ['col:' + c.name, _('Coleccion: {n} ({c})', {n:c.name, c:c.count})]),
+    ...m.chats.map(c => ['chat:' + c.name, _('Chat: {n} ({c})', {n:c.name, c:c.count})])], S.origin);
+  fill($('#action'), _('Cualquier accion'), m.actions.map(a => [a.name, `${ACT[a.name] || a.name} (${a.count})`]), S.action);
+  fill($('#project'), _('Todos los proyectos'), m.project_list.map(n => [n, n + ' (' + ((m.projects.find(x => x.name === n) || {}).count || 0) + ')']), S.project);
+  fill($('#tag'), _('Todas las etiquetas'), m.tags.map(t => [t.name, `${t.name} (${t.count})`]), S.tag);
   renderSide(); renderActive();
-  $('#stat').textContent = `${m.manual} corregidos a mano · ` + (m.nb_ready
-    ? 'el clasificador aprende de ellos' : `faltan ${Math.max(0, m.nb_min - m.manual)} para que aprenda`);
+  $('#stat').textContent = _('{n} corregidos a mano', {n:m.manual}) + ' · ' + (m.nb_ready
+    ? _('el clasificador aprende de ellos') : _('faltan {n} para que aprenda', {n:Math.max(0, m.nb_min - m.manual)}));
 }
 
 function renderSide() {
@@ -306,21 +324,21 @@ function renderSide() {
   const go = (k, v) => { S[k] = S[k] === v ? '' : v; S.page = 0; refresh(); };
   const total = sk ? S.skills.length : m.total;
   $('#side').replaceChildren(
-    el('h3', {textContent:'Categorias'}),
-    item('Todas', total, !S.cat, () => go('cat', S.cat)),
+    el('h3', {textContent:_('Categorias')}),
+    item(_('Todas'), total, !S.cat, () => go('cat', S.cat)),
     ...cats.map(c => item(c, catN[c], S.cat === c, () => go('cat', c))),
-    el('h3', {textContent:'Proyectos'}),
-    item('Todos', null, !S.project, () => go('project', S.project)),
+    el('h3', {textContent:_('Proyectos')}),
+    item(_('Todos'), null, !S.project, () => go('project', S.project)),
     ...m.project_list.map(p => item(p, projN[p] || 0, S.project === p, () => go('project', p))));
 }
-const LBL = {cat:'Categoria', project:'Proyecto', tag:'Etiqueta', action:'Accion', toolstatus:'Herramientas', quality:'Calidad'};
+const LBL = {cat:_('Categoria'), project:_('Proyecto'), tag:_('Etiqueta'), action:_('Accion'), toolstatus:_('Herramientas'), quality:_('Calidad')};
 function renderActive() {
   const out = [];
-  const chip = (txt, fn) => out.push(el('span', {className:'fchip'}, txt, el('button', {title:'quitar este filtro', textContent:'×', onclick:fn})));
-  if (S.q) chip('Busqueda: ' + S.q, () => { S.q = ''; $('#q').value = ''; S.page = 0; refresh(); });
+  const chip = (txt, fn) => out.push(el('span', {className:'fchip'}, txt, el('button', {title:_('quitar este filtro'), textContent:'×', onclick:fn})));
+  if (S.q) chip(_('Busqueda: {q}', {q:S.q}), () => { S.q = ''; $('#q').value = ''; S.page = 0; refresh(); });
   for (const k of ['cat', 'project', 'tag', 'action', 'toolstatus', 'quality', 'origin']) if (S[k]) {
     let v = S[k]; if (k === 'action') v = ACT[v] || v; if (k === 'origin') v = v.replace(/^(src|col|chat):/, '');
-    chip((LBL[k] || 'Origen') + ': ' + v, () => { S[k] = ''; S.page = 0; refresh(); });
+    chip((LBL[k] || _('Origen')) + ': ' + v, () => { S[k] = ''; S.page = 0; refresh(); });
   }
   $('#active').replaceChildren(...out);
 }
@@ -328,8 +346,8 @@ function renderBanner() {
   const m = S.meta, b = $('#banner');
   if (S.view === 'useful' && m && m.total > m.useful) {
     b.replaceChildren(el('div', {className:'banner'},
-      el('span', {textContent:`"Lo util" oculta ${m.total - m.useful} reels (valor 0, "sin valor" o sin ficha).`}),
-      el('button', {textContent:'Ver todos', onclick:() => { S.view = 'all'; S.page = 0; refresh(); }})));
+      el('span', {textContent:_('"Lo util" oculta {n} reels (valor 0, "sin valor" o sin ficha).', {n:m.total - m.useful})}),
+      el('button', {textContent:_('Ver todos'), onclick:() => { S.view = 'all'; S.page = 0; refresh(); }})));
   } else b.replaceChildren();
 }
 async function load(append) {
@@ -343,8 +361,8 @@ async function load(append) {
   S.items = append ? S.items.concat(r.items) : r.items;
   render();
 }
-const SORT_REELS = [['value','Mas valiosos primero'],['saved','Mas recientes'],['conf','Menos seguros primero'],['uploader','Por cuenta']];
-const SORT_SKILLS = [['mentions','Mas mencionados (hype)'],['stars','Mas estrellas (valor)'],['pushed','Ultimo commit mas reciente'],['name','Por nombre']];
+const SORT_REELS = [['value',_('Mas valiosos primero')],['saved',_('Mas recientes')],['conf',_('Menos seguros primero')],['uploader',_('Por cuenta')]];
+const SORT_SKILLS = [['mentions',_('Mas mencionados (hype)')],['stars',_('Mas estrellas (valor)')],['pushed',_('Ultimo commit mas reciente')],['name',_('Por nombre')]];
 function setSortOptions() {
   const skills = S.view === 'skills'; $('#quality').style.display = skills ? '' : 'none';
   const want = skills ? SORT_SKILLS : SORT_REELS;
@@ -367,8 +385,8 @@ async function loadSkills() {
   renderSkills();
 }
 const daysSince = d => d ? Math.floor((Date.now() - new Date(d).getTime()) / 864e5) : null;
-const ago = d => { const n = daysSince(d); if (n === null) return '?'; if (n < 1) return 'hoy'; if (n < 31) return 'hace ' + n + ' d';
-  if (n < 365) return 'hace ' + Math.round(n / 30) + ' meses'; return 'hace ' + (n / 365).toFixed(1).replace('.0', '') + ' anos'; };
+const ago = d => { const n = daysSince(d); if (n === null) return '?'; if (n < 1) return _('hoy'); if (n < 31) return _('hace {n} d', {n});
+  if (n < 365) return _('hace {n} meses', {n:Math.round(n / 30)}); return _('hace {n} anos', {n:(n / 365).toFixed(1).replace('.0', '')}); };
 const kfmt = n => n >= 1e6 ? (n / 1e6).toFixed(1) + 'M' : n >= 1e3 ? (n / 1e3).toFixed(n >= 1e4 ? 0 : 1) + 'k' : String(n);
 function lifeInfo(t) {  // hype (cuanto suena en tus reels) vs valor (cuanta vida y gente tiene el repo)
   if (t.stars < 0 && !t.pushed_at) return null;
@@ -379,32 +397,32 @@ function lifeInfo(t) {  // hype (cuanto suena en tus reels) vs valor (cuanta vid
 function skillCard(t) {
   const set = async st => { await api('/api/tool/' + t.key, {status:t.status === st ? '' : st, name:t.name}); loadSkills(); };
   const rl = el('ul', {className:'rl'}, ...t.reels.map(r => el('li', {},
-    el('a', {href:r.url, target:'_blank', rel:'noopener', textContent:'@' + (r.uploader || 'desconocido')}),
+    el('a', {href:r.url, target:'_blank', rel:'noopener', textContent:'@' + (r.uploader || _('desconocido'))}),
     el('span', {className:'w', textContent:' — ' + r.what + (r.category !== t.category ? '  [' + r.category + ']' : '')}))));
   return el('div', {className:'skill'},
     el('div', {className:'sh'},
       el('span', {className:'sn2', textContent:(t.status ? TS[t.status][1] + ' ' : '') + t.name}),
-      el('span', {className:'badge', textContent:t.count + (t.count === 1 ? ' reel' : ' reels')}),
+      el('span', {className:'badge', textContent:t.count === 1 ? _('{n} reel', {n:t.count}) : _('{n} reels', {n:t.count})}),
       ...(t.url ? [el('a', {href:t.url, target:'_blank', rel:'noopener', textContent:'↗ ' + t.url.replace('https://', '')})] : [])),
     el('div', {className:'bar', style:'margin:.3rem 0'},
-      (() => { const sel = el('select', {className:'projsel', title:'categoria de la herramienta'},
+      (() => { const sel = el('select', {className:'projsel', title:_('categoria de la herramienta')},
           ...S.meta.categories.map(n => el('option', {value:n, textContent:n}))); sel.value = t.category;
         sel.onchange = async () => { await api('/api/tool/' + t.key, {category:sel.value, name:t.name}); loadSkills(); }; return sel; })(),
       projSelect(t.project, async v => { await api('/api/tool/' + t.key, {project:v, name:t.name}); loadSkills(); })),
     ...(() => { const li = lifeInfo(t); if (!li) return [];
       return [el('div', {className:'life'},
         el('span', {textContent:'★ ' + (t.stars >= 0 ? kfmt(t.stars) : '?')}),
-        el('span', {textContent:'ultimo commit ' + ago(t.pushed_at)}),
-        el('span', {textContent:'creado ' + ago(t.created_at)}),
-        el('span', {textContent:t.count + (t.count === 1 ? ' mencion' : ' menciones') + ' en tus reels'}),
-        ...(t.repo_state === 'archivado' ? [el('span', {className:'badge warn', textContent:'archivado'})] : []),
-        ...(t.repo_state === 'no_existe' ? [el('span', {className:'badge warn', textContent:'repo no existe'})] : []),
-        ...(li.solid ? [el('span', {className:'badge good', title:'mas de 1.000 estrellas y movimiento en los ultimos 90 dias', textContent:'💎 solido'})] : []),
-        ...(li.hype ? [el('span', {className:'badge warn', title:'suena en 2+ reels pero tiene pocas estrellas o lleva meses sin cambios', textContent:'⚠ posible hype'})] : []))]; })(),
-    el('div', {className:'sinfo' + (t.info ? '' : ' noinfo'), textContent:t.info || 'Sin mas info todavia.'}),
+        el('span', {textContent:_('ultimo commit {when}', {when:ago(t.pushed_at)})}),
+        el('span', {textContent:_('creado {when}', {when:ago(t.created_at)})}),
+        el('span', {textContent:t.count === 1 ? _('{n} mencion en tus reels', {n:t.count}) : _('{n} menciones en tus reels', {n:t.count})}),
+        ...(t.repo_state === 'archivado' ? [el('span', {className:'badge warn', textContent:_('archivado')})] : []),
+        ...(t.repo_state === 'no_existe' ? [el('span', {className:'badge warn', textContent:_('repo no existe')})] : []),
+        ...(li.solid ? [el('span', {className:'badge good', title:_('mas de 1.000 estrellas y movimiento en los ultimos 90 dias'), textContent:_('💎 solido')})] : []),
+        ...(li.hype ? [el('span', {className:'badge warn', title:_('suena en 2+ reels pero tiene pocas estrellas o lleva meses sin cambios'), textContent:_('⚠ posible hype')})] : []))]; })(),
+    el('div', {className:'sinfo' + (t.info ? '' : ' noinfo'), textContent:t.info || _('Sin mas info todavia.')}),
     el('div', {className:'bar'}, ...Object.entries(TS).map(([st, [lbl, ic]]) =>
       el('button', {className:'tsb' + (t.status === st ? ' on ts-' + st : ''), textContent:ic + ' ' + lbl, onclick:() => set(st)}))),
-    el('details', t.count <= 3 ? {open:true} : {}, el('summary', {textContent:'Salio de estos reels (' + t.count + ')'}), rl));
+    el('details', t.count <= 3 ? {open:true} : {}, el('summary', {textContent:_('Salio de estos reels ({n})', {n:t.count})}), rl));
 }
 function qualityOk(t) {
   if (!S.quality) return true;
@@ -428,16 +446,16 @@ function renderSkills() {
   const out = [];
   for (const c of cats) {
     const main = by[c].filter(t => !t.base && (t.info || t.url)), base = by[c].filter(t => t.base), none = by[c].filter(t => !t.base && !t.info && !t.url);
-    out.push(el('h2', {className:'sec'}, c, el('span', {className:'count', textContent:by[c].length})));
+    out.push(el('h2', {className:'sec'}, c === 'Sin proyecto' ? _('Sin proyecto') : c, el('span', {className:'count', textContent:by[c].length})));
     out.push(...main.map(skillCard));
-    if (base.length) out.push(el('details', {className:'fold'}, el('summary', {textContent:'Plataformas base (' + base.length + ')'}), ...base.map(skillCard)));
-    if (none.length) out.push(el('details', {className:'fold'}, el('summary', {textContent:'Sin info todavia (' + none.length + ')'}), ...none.map(skillCard)));
+    if (base.length) out.push(el('details', {className:'fold'}, el('summary', {textContent:_('Plataformas base ({n})', {n:base.length})}), ...base.map(skillCard)));
+    if (none.length) out.push(el('details', {className:'fold'}, el('summary', {textContent:_('Sin info todavia ({n})', {n:none.length})}), ...none.map(skillCard)));
   }
   const nsolid = ts.filter(t => (lifeInfo(t) || {}).solid).length, nhype = ts.filter(t => (lifeInfo(t) || {}).hype).length, nnone = ts.filter(t => !lifeInfo(t)).length;
-  out.unshift(el('div', {className:'sumline'}, el('span', {textContent:'💎 ' + nsolid + ' solidas · ⚠ ' + nhype + ' posible hype · ' + nnone + ' sin datos de repo'}),
-    el('a', {href:'/api/skills.md', download:'skills.md', textContent:'⬇ Exportar Markdown'})));
-  $('#list').replaceChildren(...(out.length ? out : [el('div', {className:'empty-all', textContent:'No hay skills con estos filtros.'})]));
-  $('#more').replaceChildren(document.createTextNode(ts.length + ' herramientas, cada una una sola vez'));
+  out.unshift(el('div', {className:'sumline'}, el('span', {textContent:_('💎 {a} solidas · ⚠ {b} posible hype · {c} sin datos de repo', {a:nsolid, b:nhype, c:nnone})}),
+    el('a', {href:'/api/skills.md', download:'skills.md', textContent:_('⬇ Exportar Markdown')})));
+  $('#list').replaceChildren(...(out.length ? out : [el('div', {className:'empty-all', textContent:_('No hay skills con estos filtros.')})]));
+  $('#more').replaceChildren(document.createTextNode(_('{n} herramientas, cada una una sola vez', {n:ts.length})));
   renderSide(); renderActive();
 }
 
@@ -450,8 +468,8 @@ function tile(it, idx) {
   const im = el('div', {className:'im'}, it.thumb ? el('img', {src:'/thumbs/' + it.code + '.jpg', loading:'lazy', alt:''}) : el('div', {className:'ph', textContent:titleOf(it)}));
   const t = el('div', {className:'tile' + (fin ? ' fin' : ''), id:'t-' + it.code, title:titleOf(it)}, im,
     el('div', {className:'ov'}, ...(f ? [el('span', {className:'st', textContent:'★'.repeat(f.value) + '☆'.repeat(3 - f.value)}),
-      el('span', {className:'act a-' + f.action, textContent:(ACT[f.action] || f.action).split(' ')[0]})] : [])),
-    el('input', {type:'checkbox', className:'chk', checked:S.checked.has(it.code), title:'seleccionar (con Mayus eliges un rango)',
+      el('span', {className:'act a-' + f.action, textContent:(ACT_SEL[f.action] || f.action)})] : [])),
+    el('input', {type:'checkbox', className:'chk', checked:S.checked.has(it.code), title:_('seleccionar (con Mayus eliges un rango)'),
       onclick:e => { e.stopPropagation(); toggleCheck(idx, e); }}),
     el('div', {className:'tt', textContent:(it.favorite ? '⭐ ' : '') + (fin === 'hecho' ? '✓ ' : fin === 'descartado' ? '✕ ' : '') + titleOf(it)}));
   t.dataset.code = it.code;
@@ -462,8 +480,8 @@ function openModal(i) {
   const it = S.items[i]; if (!it) return;
   S.modal = i;
   $('#mbox').replaceChildren(
-    el('div', {className:'mnav'}, el('button', {textContent:'← anterior (k)', onclick:() => stepModal(-1)}), el('span', {textContent:(i + 1) + ' / ' + S.items.length + '  ·  Esc cierra'}),
-      el('button', {textContent:'siguiente (j) →', onclick:() => stepModal(1)})),
+    el('div', {className:'mnav'}, el('button', {textContent:_('← anterior (k)'), onclick:() => stepModal(-1)}), el('span', {textContent:_('{i} / {n}  ·  Esc cierra', {i:i + 1, n:S.items.length})}),
+      el('button', {textContent:_('siguiente (j) →'), onclick:() => stepModal(1)})),
     card(it, i, {open:true}));
   $('#modal').classList.add('on');
 }
@@ -475,19 +493,19 @@ function nextVisible(from, d) {
   while (j >= 0 && j < S.items.length) { if (!S.group || !S.collapsed.has(grpOf(S.items[j]))) return j; j += d; }
   return from;
 }
-const GNAME = it => ({cat:g => g || 'Sin categoria', project:g => g || 'Sin proyecto', action:g => ACT[g] || g || 'Sin ficha'}[S.group]);
+const GNAME = it => ({cat:g => g || _('Sin categoria'), project:g => g || _('Sin proyecto'), action:g => ACT[g] || g || _('Sin ficha')}[S.group]);
 function titleOf(it) {
-  const t = it.ficha ? it.ficha.what : (it.caption || it.note || '(sin descripcion)');
+  const t = it.ficha ? it.ficha.what : (it.caption || it.note || _('(sin descripcion)'));
   const first = t.split(/\n| — |\. (?=[A-Z0-9])/)[0].replace(/\s+/g, ' ').trim();
   return first.length > 140 ? first.slice(0, 137) + '…' : first;
 }
 function row(it, idx) {
   const f = it.ficha, fin = it.todo;
   const r = el('div', {className:'rowi' + (fin ? ' fin' : ''), id:'r-' + it.code, title:titleOf(it)},
-    el('input', {type:'checkbox', className:'chk', checked:S.checked.has(it.code), title:'seleccionar (con Mayus eliges un rango)',
+    el('input', {type:'checkbox', className:'chk', checked:S.checked.has(it.code), title:_('seleccionar (con Mayus eliges un rango)'),
       onclick:e => { e.stopPropagation(); toggleCheck(idx, e); }}),
     el('span', {className:'st', textContent:f ? '★'.repeat(f.value) + '☆'.repeat(3 - f.value) : '·'}),
-    ...(f ? [el('span', {className:'act a-' + f.action, textContent:(ACT[f.action] || f.action).split(' ')[0]})] : []),
+    ...(f ? [el('span', {className:'act a-' + f.action, textContent:(ACT_SEL[f.action] || f.action)})] : []),
     el('span', {className:'ti', textContent:(it.favorite ? '⭐ ' : '') + (fin === 'hecho' ? '✓ ' : fin === 'descartado' ? '✕ ' : '') + titleOf(it)}),
     el('span', {className:'rc', textContent:it.category}));
   r.dataset.code = it.code;
@@ -501,7 +519,7 @@ function render() {
   const list = $('#list');
   renderBanner();
   if (!S.items.length) {
-    list.replaceChildren(el('div', {className:'empty-all', textContent:S.view === 'todo' ? 'No queda nada por hacer. 🎉' : 'No hay reels con estos filtros.'}));
+    list.replaceChildren(el('div', {className:'empty-all', textContent:S.view === 'todo' ? _('No queda nada por hacer. 🎉') : _('No hay reels con estos filtros.')}));
     $('#detail').replaceChildren();
     $('#more').replaceChildren(); renderBulk();
     return;
@@ -515,7 +533,7 @@ function render() {
         cur = g; const hid = S.collapsed.has(g);
         const n = (S.groups || {})[g];
         out.push(el('div', {className:'gh', onclick:() => { S.collapsed.has(g) ? S.collapsed.delete(g) : S.collapsed.add(g); render(); }},
-          el('span', {className:'ar', textContent:hid ? '▸' : '▾'}), el('span', {textContent:gname(g)}), el('span', {className:'n', textContent:n === undefined ? '' : n + ' reels'})));
+          el('span', {className:'ar', textContent:hid ? '▸' : '▾'}), el('span', {textContent:gname(g)}), el('span', {className:'n', textContent:n === undefined ? '' : _('{n} reels', {n})})));
         body = el('div', {className:'gbody' + (hid ? ' hid' : '')}); out.push(body);
       }
       body.append(mk(it, i));
@@ -524,8 +542,8 @@ function render() {
   } else list.replaceChildren(el('div', {className:'gbody'}, ...S.items.map(mk)));
   const rest = S.total - S.items.length;
   const more = $('#more');
-  more.replaceChildren(...(rest > 0 ? [el('button', {textContent:`Cargar ${Math.min(rest, SIZE)} mas (quedan ${rest})`, onclick:() => { S.page++; load(true); }})]
-                                    : [document.createTextNode(`${S.total} reels`)]));
+  more.replaceChildren(...(rest > 0 ? [el('button', {textContent:_('Cargar {n} mas (quedan {rest})', {n:Math.min(rest, SIZE), rest}), onclick:() => { S.page++; load(true); }})]
+                                    : [document.createTextNode(_('{n} reels', {n:S.total}))]));
   if (isList() && (S.sel < 0 || S.sel >= S.items.length)) S.sel = 0;
   if (S.modal >= 0 && S.modal < S.items.length) openModal(S.modal); else closeModal();
   select(S.sel, false);
@@ -548,30 +566,30 @@ function syncChecks() { document.querySelectorAll('input.chk').forEach(c => { co
 async function bulk(change) {
   const codes = [...S.checked];
   if (!codes.length) return;
-  try { await api('/api/bulk', {codes, change}); } catch (e) { alert('No se pudo aplicar: ' + e.message); return; }
+  try { await api('/api/bulk', {codes, change}); } catch (e) { alert(_('No se pudo aplicar: {e}', {e:e.message})); return; }
   S.checked.clear(); S.lastChk = -1; await refresh();
 }
 function renderBulk() {
   const b = $('#bulk'), n = S.checked.size;
   b.classList.toggle('on', n > 0);
   if (!n) { b.replaceChildren(); return; }
-  const catSel = el('select', {title:'cambiar categoria de los seleccionados'}, el('option', {value:'', textContent:'Categoria…'}), ...S.meta.categories.map(c => el('option', {value:c, textContent:c})));
+  const catSel = el('select', {title:_('cambiar categoria de los seleccionados')}, el('option', {value:'', textContent:_('Categoria…')}), ...S.meta.categories.map(c => el('option', {value:c, textContent:c})));
   catSel.onchange = () => catSel.value && bulk({category:catSel.value});
-  const prSel = el('select', {title:'cambiar proyecto'}, el('option', {value:'-', textContent:'Proyecto…'}), el('option', {value:'', textContent:'(sin proyecto)'}), ...S.meta.project_list.map(c => el('option', {value:c, textContent:c})));
+  const prSel = el('select', {title:_('cambiar proyecto')}, el('option', {value:'-', textContent:_('Proyecto…')}), el('option', {value:'', textContent:_('(sin proyecto)')}), ...S.meta.project_list.map(c => el('option', {value:c, textContent:c})));
   prSel.onchange = () => prSel.value !== '-' && bulk({project:prSel.value});
-  b.replaceChildren(el('span', {className:'bn', textContent:n + (n === 1 ? ' seleccionado' : ' seleccionados')}), catSel, prSel,
-    el('button', {textContent:'+ etiqueta', onclick:() => { const t = prompt('Etiqueta para los ' + n + ' reels seleccionados:'); if (t && t.trim()) bulk({add_tag:t.trim()}); }}),
-    el('button', {className:'tdn', textContent:'✓ hecho', onclick:() => bulk({todo:'hecho'})}),
-    el('button', {className:'tds', textContent:'✕ descartar', onclick:() => bulk({todo:'descartado'})}),
-    el('button', {textContent:'visto', onclick:() => bulk({seen:true})}),
-    el('button', {textContent:'todos los visibles', onclick:() => { S.items.forEach(i => S.checked.add(i.code)); syncChecks(); renderBulk(); }}),
-    el('button', {textContent:'limpiar', onclick:() => { S.checked.clear(); syncChecks(); renderBulk(); }}));
+  b.replaceChildren(el('span', {className:'bn', textContent:n === 1 ? _('{n} seleccionado', {n}) : _('{n} seleccionados', {n})}), catSel, prSel,
+    el('button', {textContent:_('+ etiqueta'), onclick:() => { const t = prompt(_('Etiqueta para los {n} reels seleccionados:', {n})); if (t && t.trim()) bulk({add_tag:t.trim()}); }}),
+    el('button', {className:'tdn', textContent:_('✓ hecho'), onclick:() => bulk({todo:'hecho'})}),
+    el('button', {className:'tds', textContent:_('✕ descartar'), onclick:() => bulk({todo:'descartado'})}),
+    el('button', {textContent:_('visto'), onclick:() => bulk({seen:true})}),
+    el('button', {textContent:_('todos los visibles'), onclick:() => { S.items.forEach(i => S.checked.add(i.code)); syncChecks(); renderBulk(); }}),
+    el('button', {textContent:_('limpiar'), onclick:() => { S.checked.clear(); syncChecks(); renderBulk(); }}));
 }
 
-const TS = {sirve:['me sirve','✅'], instalado:['lo instale','🛠'], no_sirve:['no me sirve','🚫']};
+const TS = {sirve:[_('me sirve'),'✅'], instalado:[_('lo instale'),'🛠'], no_sirve:[_('no me sirve'),'🚫']};
 function toolChip(t, it) {
   const b = el('button', {className:'badge toolchip' + (t.status ? ' ts-' + t.status : ''),
-    textContent:(t.status ? TS[t.status][1] + ' ' : '') + t.name, title:'ver info y marcar si te sirve'});
+    textContent:(t.status ? TS[t.status][1] + ' ' : '') + t.name, title:_('ver info y marcar si te sirve')});
   b.onclick = e => { e.stopPropagation(); const pn = document.getElementById('tp-' + it.code);
     pn.dataset.open === t.key ? (pn.replaceChildren(), delete pn.dataset.open) : showTool(pn, t, it); };
   return b;
@@ -585,16 +603,16 @@ function showTool(pn, t, it) {
   };
   pn.replaceChildren(
     el('div', {className:'tname', textContent:t.name}),
-    el('div', {className:'tinfo', textContent:t.info || 'Sin mas info todavia. Pidemela y la busco.'}),
+    el('div', {className:'tinfo', textContent:t.info || _('Sin mas info todavia. Pidemela y la busco.')}),
     ...(t.url ? [el('a', {href:t.url, target:'_blank', rel:'noopener', textContent:'↗ ' + t.url.replace('https://', '')})] : []),
     el('div', {className:'bar', style:'margin-top:.4rem'}, ...Object.entries(TS).map(([st, [lbl, ic]]) =>
       el('button', {className:'tsb' + (t.status === st ? ' on ts-' + st : ''), textContent:ic + ' ' + lbl, onclick:() => set(st)})),
-      el('button', {className:'mini', textContent:'⌕ ver reels con esta herramienta', onclick:() => { S.q = t.name; $('#q').value = t.name; S.page = 0; window.scrollTo({top:0}); refresh(); }})));
+      el('button', {className:'mini', textContent:_('⌕ ver reels con esta herramienta'), onclick:() => { S.q = t.name; $('#q').value = t.name; S.page = 0; window.scrollTo({top:0}); refresh(); }})));
 }
 
 function projSelect(cur, onchange) {
-  const sel = el('select', {className:'projsel' + (cur ? ' on' : ''), title:'proyecto al que pertenece'},
-    el('option', {value:'', textContent:'Sin proyecto'}), ...S.meta.project_list.map(n => el('option', {value:n, textContent:'Proyecto: ' + n})));
+  const sel = el('select', {className:'projsel' + (cur ? ' on' : ''), title:_('proyecto al que pertenece')},
+    el('option', {value:'', textContent:_('Sin proyecto')}), ...S.meta.project_list.map(n => el('option', {value:n, textContent:_('Proyecto: {n}', {n})})));
   sel.value = cur || '';
   sel.onchange = () => onchange(sel.value);
   return sel;
@@ -605,11 +623,11 @@ function card(it, idx, opts = {}) {
   c.dataset.code = it.code;
   const thumbImg = it.thumb ? el('img', {className:'cthumb', src:'/thumbs/' + it.code + '.jpg', loading:'lazy', alt:''}) : null;
   const head = el('div', {className:'head'},
-    el('input', {type:'checkbox', className:'chk', checked:S.checked.has(it.code), title:'seleccionar (con Mayus eliges un rango)',
+    el('input', {type:'checkbox', className:'chk', checked:S.checked.has(it.code), title:_('seleccionar (con Mayus eliges un rango)'),
       onclick:e => { e.stopPropagation(); toggleCheck(idx, e); }}),
-    el('span', {className:'who'}, el('a', {href:it.url, target:'_blank', rel:'noopener', textContent:'@' + (it.uploader || 'desconocido')})),
-    ...(it.kind !== 'reel' ? [el('span', {className:'badge', textContent:'publicacion (no video)'})] : []),
-    el('a', {href:it.url, target:'_blank', rel:'noopener', className:'badge', title:'abrir este reel en Instagram', textContent:'↗ abrir en Instagram'}),
+    el('span', {className:'who'}, el('a', {href:it.url, target:'_blank', rel:'noopener', textContent:'@' + (it.uploader || _('desconocido'))})),
+    ...(it.kind !== 'reel' ? [el('span', {className:'badge', textContent:_('publicacion (no video)')})] : []),
+    el('a', {href:it.url, target:'_blank', rel:'noopener', className:'badge', title:_('abrir este reel en Instagram'), textContent:_('↗ abrir en Instagram')}),
     el('span', {className:'date', textContent:it.saved_at}));
   const f = it.ficha;
   const fich = !f ? null : el('div', {className:'ficha' + (f.action === 'nada' ? ' nada' : '')},
@@ -630,22 +648,22 @@ function card(it, idx, opts = {}) {
     let filled = false;
     const fill = () => { if (filled) return; filled = true;
       const orig = [it.caption, it.note].filter(Boolean).join('\n\n');
-      if (orig) extra.append(el('h4', {textContent:'Descripcion original'}), el('div', {className:'tx'}, ...hl(orig)));
-      if (hasTx) extra.append(el('h4', {textContent:'Transcripcion del audio'}), el('div', {className:'tx'}, ...hl(it.transcript)));
-      if (hasTools) { const box = el('div', {className:'rel'}); extra.append(el('h4', {textContent:'Reels parecidos (comparten herramientas)'}), box);
+      if (orig) extra.append(el('h4', {textContent:_('Descripcion original')}), el('div', {className:'tx'}, ...hl(orig)));
+      if (hasTx) extra.append(el('h4', {textContent:_('Transcripcion del audio')}), el('div', {className:'tx'}, ...hl(it.transcript)));
+      if (hasTools) { const box = el('div', {className:'rel'}); extra.append(el('h4', {textContent:_('Reels parecidos (comparten herramientas)')}), box);
         api('/api/related/' + it.code).then(r => {
-          if (!r.items.length) { box.append(el('div', {className:'mini', textContent:'Ninguno por ahora.'})); return; }
+          if (!r.items.length) { box.append(el('div', {className:'mini', textContent:_('Ninguno por ahora.')})); return; }
           box.replaceChildren(...r.items.map(x => el('div', {className:'ri'},
             el('span', {className:'st', style:'color:#d98a00', textContent:'★'.repeat(x.value) + '☆'.repeat(3 - x.value)}),
             el('span', {className:'t', title:x.what, textContent:x.what}),
-            el('span', {className:'mini', textContent:x.category + ' · ' + x.shared + ' en comun'}),
-            el('button', {className:'mini', textContent:'ver aqui', onclick:e => { e.stopPropagation(); closeModal(); S.q = x.code; $('#q').value = x.code; S.view = 'all'; S.page = 0; window.scrollTo({top:0}); refresh(); }}),
+            el('span', {className:'mini', textContent:x.category + ' · ' + _('{n} en comun', {n:x.shared})}),
+            el('button', {className:'mini', textContent:_('ver aqui'), onclick:e => { e.stopPropagation(); closeModal(); S.q = x.code; $('#q').value = x.code; S.view = 'all'; S.page = 0; window.scrollTo({top:0}); refresh(); }}),
             el('a', {href:x.url, target:'_blank', rel:'noopener', textContent:'↗'}))));
         }).catch(() => {}); }
-      if (hasFr) extra.append(el('h4', {textContent:'Fotogramas (texto en pantalla)'}), ...it.frames.map(n => el('img', {loading:'lazy', src:'/frames/' + it.code + '/' + n, alt:'fotogramas de ' + it.code})));
+      if (hasFr) extra.append(el('h4', {textContent:_('Fotogramas (texto en pantalla)')}), ...it.frames.map(n => el('img', {loading:'lazy', src:'/frames/' + it.code + '/' + n, alt:_('fotogramas de {code}', {code:it.code})})));
     };
-    const tog = () => { const open = c.classList.toggle('open'); if (open) fill(); moreBtn.textContent = open ? 'ver menos ▴' : 'ver mas ▾'; };
-    moreBtn = el('button', {className:'morebtn', textContent:'ver mas ▾', onclick:e => { e.stopPropagation(); tog(); }});
+    const tog = () => { const open = c.classList.toggle('open'); if (open) fill(); moreBtn.textContent = open ? _('ver menos ▴') : _('ver mas ▾'); };
+    moreBtn = el('button', {className:'morebtn', textContent:_('ver mas ▾'), onclick:e => { e.stopPropagation(); tog(); }});
     c.toggleMore = tog;
     const w = fich && fich.querySelector('.what'); if (w) w.onclick = e => { e.stopPropagation(); tog(); };
   }
@@ -654,31 +672,31 @@ function card(it, idx, opts = {}) {
   if (qw.length && hasTx) {
     const low = it.transcript.toLowerCase(), hit = qw.map(x => low.indexOf(x.toLowerCase())).filter(i => i >= 0).sort((a, b) => a - b)[0];
     const inMain = qw.some(x => ((it.ficha ? it.ficha.what + ' ' + it.ficha.use : '') + ' ' + it.caption + ' ' + it.note).toLowerCase().includes(x.toLowerCase()));
-    if (hit !== undefined && !inMain) snip = el('div', {className:'snip'}, el('b', {textContent:'en la transcripcion: '}), ...hl('…' + it.transcript.slice(Math.max(0, hit - 60), hit + 140).replace(/\s+/g, ' ') + '…'));
+    if (hit !== undefined && !inMain) snip = el('div', {className:'snip'}, el('b', {textContent:_('en la transcripcion: ')}), ...hl('…' + it.transcript.slice(Math.max(0, hit - 60), hit + 140).replace(/\s+/g, ' ') + '…'));
   }
   const body = it.caption || it.note;
-  const text = el('div', {className:'text' + (body ? '' : ' empty') + (f ? ' sub' : '')}, ...(body ? hl(body) : [document.createTextNode('(sin descripcion en el export)')]));
-  if (f) text.title = 'descripcion original (clic para ver todo)';
+  const text = el('div', {className:'text' + (body ? '' : ' empty') + (f ? ' sub' : '')}, ...(body ? hl(body) : [document.createTextNode(_('(sin descripcion en el export)'))]));
+  if (f) text.title = _('descripcion original (clic para ver todo)');
   if (body) text.onclick = () => text.classList.toggle('open');
 
   const sel = el('select', {className:'cat' + (it.manual ? ' manual' : '') + (!it.manual && it.confidence < 0.5 ? ' low' : ''),
-    title: it.manual ? 'Corregido por ti' : `Automatico, confianza ${Math.round(it.confidence * 100)}%`});
+    title: it.manual ? _('Corregido por ti') : _('Automatico, confianza {n}%', {n:Math.round(it.confidence * 100)})});
   S.meta.categories.forEach(n => sel.append(el('option', {value:n, textContent:n, selected:n === it.category})));
   sel.onchange = () => save(it, {category: sel.value});
   const bar = el('div', {className:'bar'}, sel,
-    el('button', {className:'mini catgo', textContent:'⌕', title:'ver solo "' + it.category + '"', onclick:e => { e.stopPropagation(); S.cat = it.category; S.page = 0; window.scrollTo({top:0}); refresh(); }}));
-  if (it.manual) bar.append(el('button', {textContent:'quitar correccion', className:'mini', title:'volver a la categoria automatica', onclick:() => save(it, {category:''})}));
+    el('button', {className:'mini catgo', textContent:'⌕', title:_('ver solo "{c}"', {c:it.category}), onclick:e => { e.stopPropagation(); S.cat = it.category; S.page = 0; window.scrollTo({top:0}); refresh(); }}));
+  if (it.manual) bar.append(el('button', {textContent:_('quitar correccion'), className:'mini', title:_('volver a la categoria automatica'), onclick:() => save(it, {category:''})}));
   else bar.append(
-    el('span', {className:'mini', textContent:`auto · ${Math.round(it.confidence * 100)}%`}),
-    el('button', {className:'ok', textContent:'✓ confirmar', title:'la categoria es correcta (c); ayuda al clasificador a aprender', onclick:() => save(it, {category:it.category})}));
+    el('span', {className:'mini', textContent:_('auto · {n}%', {n:Math.round(it.confidence * 100)})}),
+    el('button', {className:'ok', textContent:_('✓ confirmar'), title:_('la categoria es correcta (c); ayuda al clasificador a aprender'), onclick:() => save(it, {category:it.category})}));
   if (it.ficha) bar.append(...todoBtns(it));
   bar.append(
-    el('button', {className:'fav' + (it.favorite ? ' on' : ''), textContent:it.favorite ? '★ favorito' : '☆ favorito', onclick:() => save(it, {favorite:!it.favorite})}),
-    el('button', {className:'sn' + (it.seen ? ' on' : ''), textContent:it.seen ? '✓ visto' : 'marcar visto', onclick:() => save(it, {seen:!it.seen})}),
-    el('button', {textContent:'nota', onclick:() => toggleNote(c, it)}),
-    el('button', {textContent:'+ etiqueta', onclick:() => addTag(it)}));
+    el('button', {className:'fav' + (it.favorite ? ' on' : ''), textContent:it.favorite ? _('★ favorito') : _('☆ favorito'), onclick:() => save(it, {favorite:!it.favorite})}),
+    el('button', {className:'sn' + (it.seen ? ' on' : ''), textContent:it.seen ? _('✓ visto') : _('marcar visto'), onclick:() => save(it, {seen:!it.seen})}),
+    el('button', {textContent:_('nota'), onclick:() => toggleNote(c, it)}),
+    el('button', {textContent:_('+ etiqueta'), onclick:() => addTag(it)}));
   const tags = el('div', {className:'bar', style:'margin-top:.4rem'},
-    ...it.tags.map(t => el('button', {className:'tag', textContent:'#' + t, title:'clic: filtrar · doble clic: quitar',
+    ...it.tags.map(t => el('button', {className:'tag', textContent:'#' + t, title:_('clic: filtrar · doble clic: quitar'),
       onclick:() => { S.tag = t; S.page = 0; refresh(); }, ondblclick:() => save(it, {tags:it.tags.filter(x => x !== t)})})));
   const ap = el('div', {className:'ap'}, ...it.apariciones.map(a =>
     el('span', {textContent:({coleccion:'📁 ', chat:'💬 ', guardados:'🔖 '}[a.kind] || '') + a.label})));
@@ -697,34 +715,34 @@ function card(it, idx, opts = {}) {
 
 function starsEl(it) {
   const f = it.ficha;
-  return el('span', {title:'valor 0-3: clic para cambiarlo'}, ...[1, 2, 3].map(n =>
+  return el('span', {title:_('valor 0-3: clic para cambiarlo')}, ...[1, 2, 3].map(n =>
     el('button', {className:'starbtn' + (n <= f.value ? '' : ' off'), textContent:n <= f.value ? '★' : '☆',
       onclick:e => { e.stopPropagation(); save(it, {value:f.value === n ? n - 1 : n}); }})));
 }
 function actSelect(it) {
   const f = it.ficha;
-  const sel = el('select', {className:'actsel act a-' + f.action, title:'que hacer con esto'},
+  const sel = el('select', {className:'actsel act a-' + f.action, title:_('que hacer con esto')},
     ...Object.entries(ACT_SEL).map(([k, v]) => el('option', {value:k, textContent:v, selected:k === f.action})));
   sel.onclick = e => e.stopPropagation();
   sel.onchange = e => { e.stopPropagation(); save(it, {action:sel.value}); };
   return sel;
 }
 function todoBtns(it) {
-  if (it.todo) return [el('span', {className:'fin-tag', textContent:it.todo === 'hecho' ? '✓ hecho' : '✕ descartado'}),
-    el('button', {className:'mini', textContent:'reabrir', onclick:e => { e.stopPropagation(); save(it, {todo:''}); }})];
-  return [el('button', {className:'tdn', textContent:'✓ hecho', title:'ya lo probe/lei (d)', onclick:e => { e.stopPropagation(); save(it, {todo:'hecho'}); }}),
-    el('button', {className:'tds', textContent:'✕ descartar', title:'no me interesa (x)', onclick:e => { e.stopPropagation(); save(it, {todo:'descartado'}); }})];
+  if (it.todo) return [el('span', {className:'fin-tag', textContent:it.todo === 'hecho' ? _('✓ hecho') : _('✕ descartado')}),
+    el('button', {className:'mini', textContent:_('reabrir'), onclick:e => { e.stopPropagation(); save(it, {todo:''}); }})];
+  return [el('button', {className:'tdn', textContent:_('✓ hecho'), title:_('ya lo probe/lei (d)'), onclick:e => { e.stopPropagation(); save(it, {todo:'hecho'}); }}),
+    el('button', {className:'tds', textContent:_('✕ descartar'), title:_('no me interesa (x)'), onclick:e => { e.stopPropagation(); save(it, {todo:'descartado'}); }})];
 }
 
 function toggleNote(c, it) {
   const old = c.querySelector('textarea');
   if (old) return old.remove();
-  const ta = el('textarea', {rows:3, value:it.user_note, placeholder:'Tu nota (se guarda al salir del cuadro)'});
+  const ta = el('textarea', {rows:3, value:it.user_note, placeholder:_('Tu nota (se guarda al salir del cuadro)')});
   ta.onblur = () => { if (ta.value !== it.user_note) save(it, {user_note:ta.value}); else ta.remove(); };
   c.append(ta); ta.focus();
 }
 function addTag(it) {
-  const t = prompt('Etiqueta nueva para este reel (ej: probar, regalo, receta cena):');
+  const t = prompt(_('Etiqueta nueva para este reel (ej: probar, regalo, receta cena):'));
   if (t && t.trim()) save(it, {tags:[...it.tags, t.trim()]});
 }
 
@@ -743,7 +761,7 @@ async function save(it, change) {
     if (i === S.sel) select(i, false);
     if (S.modal === i) openModal(i);
     loadMeta();
-  } catch (e) { alert('No se pudo guardar: ' + e.message); }
+  } catch (e) { alert(_('No se pudo guardar: {e}', {e:e.message})); }
 }
 
 function select(i, scroll = true) {
@@ -796,21 +814,18 @@ new ResizeObserver(fixHead).observe($('header'));
 let loadingMore = false;
 new IntersectionObserver(es => { if (es[0].isIntersecting && S.view !== 'skills' && S.items.length && S.items.length < S.total && !loadingMore) {
   loadingMore = true; S.page++; load(true).finally(() => { loadingMore = false; }); } }, {rootMargin:'600px'}).observe($('#more'));
-restoreState();
-setLayoutBtn();
-refresh();
 
 // ---- Anadir por enlace + cola
 async function loadQueue() {
   let q;
   try { q = await api('/api/queue'); } catch (e) { return; }
   const box = $('#qpanel'); box.replaceChildren();
-  const active = q.items.filter(i => !['listo','no disponible','sin contenido extraible','fallo repetido'].includes(i.state));
+  const active = q.items.filter(i => !['listo','no disponible','sin contenido extraible','fallo repetido'].includes(i.state_key || i.state));
   const recent = q.items.slice(0, 6);
   if (!q.items.length) { S.qpoll = false; return; }
   const w = q.worker;
-  let head = w.blocked_wait_s ? 'Instagram limito las descargas: la cola reintenta sola mas tarde.' : (w.running && w.current ? 'Procesando ' + w.current + '...' : w.message);
-  box.append(el('div', {textContent: 'Cola: ' + head}));
+  let head = w.blocked_wait_s ? _('Instagram limito las descargas: la cola reintenta sola mas tarde.') : (w.running && w.current ? _('Procesando {c}...', {c:w.current}) : w.message);
+  box.append(el('div', {textContent:_('Cola: {h}', {h:head})}));
   recent.forEach(i => box.append(el('div', {className:'qi'},
     el('a', {href:i.url, target:'_blank', rel:'noopener', textContent:i.code}),
     el('span', {textContent:'[' + i.category + '] ' + i.state + (i.uploader ? ' - @' + i.uploader : '')}))));
@@ -823,19 +838,23 @@ async function addLinks() {
     const r = await api('/api/add', {text: t});
     $('#addtxt').value = '';
     const n = r.added.filter(a => a.new).length;
-    alert(r.added.length + ' enlaces: ' + n + ' nuevos, ' + (r.added.length - n) + ' ya estaban. Se procesan en segundo plano.');
+    alert(_('{t} enlaces: {a} nuevos, {b} ya estaban. Se procesan en segundo plano.', {t:r.added.length, a:n, b:r.added.length - n}));
     S.qpoll = true; loadQueue(); refresh();
-  } catch (e) { alert('No se pudo anadir: ' + e.message); }
+  } catch (e) { alert(_('No se pudo anadir: {e}', {e:e.message})); }
 }
 $('#addbtn').addEventListener('click', addLinks);
 $('#lotebtn').addEventListener('click', async () => {
   try {
     const r = await api('/api/lote', {limit: 15});
-    alert(r.batch ? 'Lote listo: ' + r.batch + ' reels (' + r.ready + ' en total esperan ficha' + (r.waiting ? ', ' + r.waiting + ' aun sin audio' : '') + ').\n\nAbre Claude Code en la carpeta del proyecto y escribe:  /fichas\n\nCuando termine, pulsa recargar aqui.'
-                       : 'No hay reels listos para ficha' + (r.waiting ? ' (' + r.waiting + ' esperan que se baje su audio).' : '.'));
-  } catch (e) { alert('No se pudo preparar: ' + e.message); }
+    alert(r.batch ? _('Lote listo: {batch} reels ({ready} en total esperan ficha{extra}).\n\nAbre Claude Code en la carpeta del proyecto y escribe:  /fichas\n\nCuando termine, pulsa recargar aqui.', {batch:r.batch, ready:r.ready, extra:r.waiting ? _(', {n} aun sin audio', {n:r.waiting}) : ''})
+                       : _('No hay reels listos para ficha{extra}.', {extra:r.waiting ? _(' ({n} esperan que se baje su audio)', {n:r.waiting}) : ''}));
+  } catch (e) { alert(_('No se pudo preparar: {e}', {e:e.message})); }
 });
 setInterval(() => { if (S.qpoll) loadQueue(); }, 8000);
+trStatic();
+restoreState();
+setLayoutBtn();
+refresh();
 loadQueue();
 </script>
 </body>

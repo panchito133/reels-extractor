@@ -15,6 +15,7 @@ from pathlib import Path
 
 import reels
 import reels_media
+from i18n import _
 
 _META_TRIED = set()
 DAILY_CAP = 150
@@ -86,6 +87,21 @@ def state_of(row, has_ficha):
     return "en cola"
 
 
+def state_label(state):
+    """Estado de `state_of` en el idioma activo (los valores internos siguen siendo los de `state_of`)."""
+    return {
+        "listo": _("listo"),
+        "ficha pendiente": _("ficha pendiente"),
+        "no disponible": _("no disponible"),
+        "fotogramas listos (ficha pendiente)": _("fotogramas listos (ficha pendiente)"),
+        "sin contenido extraible": _("sin contenido extraible"),
+        "esperando fotogramas": _("esperando fotogramas"),
+        "esperando transcripcion": _("esperando transcripcion"),
+        "fallo repetido": _("fallo repetido"),
+        "en cola": _("en cola"),
+    }.get(state, state)
+
+
 DONE_STATES = ("listo", "ficha pendiente", "fotogramas listos (ficha pendiente)", "no disponible",
                "sin contenido extraible", "fallo repetido")
 
@@ -138,7 +154,7 @@ class Worker:
         self.wake = threading.Event()
         self.thread = None
         self.current = ""
-        self.message = "inactivo"
+        self.message = _("inactivo")
         self.blocked_until = 0.0
 
     def start(self):
@@ -170,12 +186,12 @@ class Worker:
         while True:
             codes = self.pending_codes()
             if not codes:
-                self.current, self.message = "", "inactivo"
+                self.current, self.message = "", _("inactivo")
                 self.wake.wait(timeout=60)
                 self.wake.clear()
                 continue
             if time.time() < self.blocked_until:
-                self.message = "Instagram limito las descargas: espero antes de reintentar"
+                self.message = _("Instagram limito las descargas: espero antes de reintentar")
                 self.wake.wait(timeout=60)
                 self.wake.clear()
                 continue
@@ -183,16 +199,16 @@ class Worker:
             capped = used_today(con) >= DAILY_CAP
             con.close()
             if capped:
-                self.message = "Tope de descargas en 24 h alcanzado: sigo cuando se libere sitio"
+                self.message = _("Tope de descargas en 24 h alcanzado: sigo cuando se libere sitio")
                 self.wake.wait(timeout=1800)
                 self.wake.clear()
                 continue
             code = codes[0]
-            self.current, self.message = code, "procesando"
+            self.current, self.message = code, _("procesando")
             try:
                 res = process([code], batch=1)
             except Exception as e:  # nunca matar el hilo
-                self.message = f"error: {e}"[:200]
+                self.message = _("error: {e}", e=e)[:200]
                 time.sleep(30)
                 continue
             try:
@@ -205,7 +221,7 @@ class Worker:
                 pass
             if res.get("blocked"):
                 self.blocked_until = time.time() + BLOCK_WAIT
-                self.message = "Instagram limito las descargas: reintento en 2 h"
+                self.message = _("Instagram limito las descargas: reintento en 2 h")
             else:
                 time.sleep(reels_media.RNG.uniform(8, 18))  # pausa entre reels, como en las tandas
 
@@ -231,18 +247,18 @@ def cmd_add(args):
     added = add_links(con, text)
     con.close()
     if not added:
-        return print("No encontre ningun enlace de Instagram en lo que pasaste.")
+        return print(_("No encontre ningun enlace de Instagram en lo que pasaste."))
     news = [a["code"] for a in added if a["new"]]
-    print(f"{len(added)} enlaces: {len(news)} nuevos, {len(added) - len(news)} ya estaban.")
+    print(_("{n} enlaces: {new} nuevos, {old} ya estaban.", n=len(added), new=len(news), old=len(added) - len(news)))
     codes = [a["code"] for a in added]
     if args.no_process:
-        return print("Registrados. Se procesaran con la cola de la interfaz o con `tanda`.")
+        return print(_("Registrados. Se procesaran con la cola de la interfaz o con `tanda`."))
     res = process(codes, batch=args.batch)
     con = reels.db()
     fichas = {r[0] for r in con.execute("SELECT code FROM fichas")}
     for c in codes:
         r = con.execute("SELECT * FROM reels WHERE code=?", (c,)).fetchone()
-        print(f"  {c}  [{r['category']}]  {state_of(r, c in fichas)}")
+        print(f"  {c}  [{r['category']}]  {state_label(state_of(r, c in fichas))}")
     con.close()
     if res.get("blocked"):
-        print("Instagram limito las descargas: vuelve a lanzar el mismo comando en unas horas.")
+        print(_("Instagram limito las descargas: vuelve a lanzar el mismo comando en unas horas."))

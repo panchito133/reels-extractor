@@ -27,6 +27,9 @@ from datetime import datetime, timedelta
 from html.parser import HTMLParser
 from pathlib import Path
 
+import i18n
+from i18n import _
+
 HERE = Path(__file__).parent
 DB_PATH = HERE / "reels.db"
 URL_RE = re.compile(r"https?://(?:www\.)?instagram\.com/(?:[\w.]+/)?(reels?|p|tv)/([\w-]+)", re.I)
@@ -223,10 +226,30 @@ DEFAULT_CATEGORIES = {
         "supercar*", "f1", "formula 1", "porsche", "bmw", "ferrari", "lamborghini", "mustang", "engine",
         "horsepower"],
 }
-OTHER = "Otros"
+OTHER = _("Otros")
 MIN_SCORE = 2          # puntos de reglas para no caer en "Otros"
 NB_MIN_LABELS = 20     # etiquetas manuales necesarias para activar Naive Bayes
 CATEGORIES = DEFAULT_CATEGORIES  # compatibilidad
+
+
+def default_categories():
+    """Categorias de fabrica con el nombre en el idioma activo (las palabras clave no se traducen)."""
+    D = DEFAULT_CATEGORIES
+    return {
+        _("IA y desarrollo"): D["IA y desarrollo"],
+        _("IA y negocio"): D["IA y negocio"],
+        _("Fe y religion"): D["Fe y religion"],
+        _("Comida"): D["Comida"],
+        _("Fitness y salud"): D["Fitness y salud"],
+        _("Bricolaje y manualidades"): D["Bricolaje y manualidades"],
+        _("Gaming"): D["Gaming"],
+        _("Diseno y video"): D["Diseno y video"],
+        _("Ciencia y mente"): D["Ciencia y mente"],
+        _("Estudios"): D["Estudios"],
+        _("Humor"): D["Humor"],
+        _("Viajes"): D["Viajes"],
+        _("Coches"): D["Coches"],
+    }
 
 
 def load_categories():
@@ -237,8 +260,8 @@ def load_categories():
             if isinstance(cats, dict) and cats:
                 return {str(k): [str(w) for w in v] for k, v in cats.items()}
         except Exception as e:
-            print(f"  (categorias.json no se pudo leer: {e}; uso las de fabrica)")
-    return DEFAULT_CATEGORIES
+            print(_("  (categorias.json no se pudo leer: {e}; uso las de fabrica)", e=e))
+    return default_categories()
 
 
 def _norm(text):
@@ -408,8 +431,8 @@ def cmd_classify(args):
     n, nb = reclassify(con)
     assign_projects(con)
     manual = con.execute("SELECT COUNT(*) FROM reels WHERE COALESCE(category_manual,'')!=''").fetchone()[0]
-    modo = "reglas + Naive Bayes" if nb.ready else f"solo reglas (Naive Bayes se activa con {NB_MIN_LABELS} etiquetas manuales)"
-    print(f"Clasificados {n} reels con {modo}. Correcciones manuales respetadas: {manual}.")
+    modo = _("reglas + Naive Bayes") if nb.ready else _("solo reglas (Naive Bayes se activa con {n} etiquetas manuales)", n=NB_MIN_LABELS)
+    print(_("Clasificados {n} reels con {modo}. Correcciones manuales respetadas: {manual}.", n=n, modo=modo, manual=manual))
     for cat, c in con.execute("SELECT category, COUNT(*) FROM reels GROUP BY 1 ORDER BY 2 DESC"):
         print(f"  {cat}: {c}")
 
@@ -425,25 +448,26 @@ def cmd_label(args):
     con = db()
     valid = set(load_categories()) | {OTHER}
     if not args.clear and args.category not in valid:
-        sys.exit(f"Categoria desconocida: '{args.category}'. Validas: {', '.join(sorted(valid))}\n"
-                 "(las categorias se editan en categorias.json; crea el archivo con: python reels.py categories --init)")
+        sys.exit(_("Categoria desconocida: '{c}'. Validas: {v}\n"
+                   "(las categorias se editan en categorias.json; crea el archivo con: python reels.py categories --init)",
+                   c=args.category, v=", ".join(sorted(valid))))
     codes = []
     for ref in args.refs:
         c = _find_code(con, ref)
-        print(f"  no encuentro {ref}") if c is None else codes.append(c)
+        print(_("  no encuentro {ref}", ref=ref)) if c is None else codes.append(c)
     for c in codes:
         con.execute("UPDATE reels SET category_manual=? WHERE code=?", ("" if args.clear else args.category, c))
     con.commit()
     reclassify(con)
-    print(f"{'Quitada la correccion de' if args.clear else 'Etiquetados'} {len(codes)} reels.")
+    print(_("Quitada la correccion de {n} reels.", n=len(codes)) if args.clear else _("Etiquetados {n} reels.", n=len(codes)))
 
 
 def cmd_review(args):
     """Lista los reels que el clasificador menos sabe: los mejores candidatos a corregir a mano."""
     con = db()
     rows = con.execute("""SELECT * FROM reels WHERE COALESCE(category_manual,'')='' AND
-                          (category_auto='Otros' OR confidence < 0.5) ORDER BY confidence ASC, saved_at DESC""").fetchall()
-    print(f"{len(rows)} reels dudosos (se muestran {min(args.limit, len(rows))}):")
+                          (category_auto=? OR confidence < 0.5) ORDER BY confidence ASC, saved_at DESC""", (OTHER,)).fetchall()
+    print(_("{n} reels dudosos (se muestran {m}):", n=len(rows), m=min(args.limit, len(rows))))
     for r in rows[:args.limit]:
         txt = (r["caption"] or r["note"] or "").replace("\n", " ")[:70]
         print(f"  {r['code']}  {r['category_auto']:<22} {r['confidence']:.2f}  @{(r['uploader'] or '-')[:16]:<16} {txt}")
@@ -454,8 +478,8 @@ def cmd_evaluate(args):
     con = db()
     rows = con.execute(ROWS_SQL + " WHERE COALESCE(r.category_manual,'')!='' ORDER BY r.code").fetchall()
     if len(rows) < NB_MIN_LABELS:
-        sys.exit(f"Hay {len(rows)} etiquetas manuales; hacen falta al menos {NB_MIN_LABELS} (mejor 100). "
-                 "Etiqueta con: python reels.py label \"Categoria\" <codigo|url> ...")
+        sys.exit(_("Hay {n} etiquetas manuales; hacen falta al menos {m} (mejor 100). "
+                   "Etiqueta con: python reels.py label \"Categoria\" <codigo|url> ...", n=len(rows), m=NB_MIN_LABELS))
     k = 5
     ok_rules = ok_nb = 0
     confusions = collections.Counter()
@@ -469,22 +493,31 @@ def cmd_evaluate(args):
             if pred != r["category_manual"]:
                 confusions[(r["category_manual"], pred)] += 1
     n = len(rows)
-    print(f"{n} reels etiquetados | acierto solo reglas: {ok_rules / n:.0%} | reglas + Naive Bayes: {ok_nb / n:.0%}")
+    print(_("{n} reels etiquetados | acierto solo reglas: {r:.0%} | reglas + Naive Bayes: {nb:.0%}", n=n, r=ok_rules / n, nb=ok_nb / n))
     for (real, pred), c in confusions.most_common(5):
-        print(f"  {c}x  real '{real}' -> predicho '{pred}'")
+        print(_("  {c}x  real '{real}' -> predicho '{pred}'", c=c, real=real, pred=pred))
+
+
+def cmd_lang(args):
+    if args.code:
+        try:
+            i18n.set_lang(args.code)
+        except ValueError:
+            sys.exit(_("Idioma no soportado: {c}. Opciones: {o}", c=args.code, o=", ".join(i18n.SUPPORTED)))
+    print(_("Idioma: {l} (opciones: {o}). Cambia con: python reels.py lang <codigo>", l=i18n.get_lang(), o=", ".join(i18n.SUPPORTED)))
 
 
 def cmd_categories(args):
     f = HERE / "categorias.json"
     if args.init:
         if f.exists():
-            sys.exit(f"{f} ya existe; editalo a mano.")
-        f.write_text(json.dumps(DEFAULT_CATEGORIES, ensure_ascii=False, indent=2), encoding="utf-8")
-        print(f"Creado {f}. Editalo y luego ejecuta: python reels.py classify")
+            sys.exit(_("{f} ya existe; editalo a mano.", f=f))
+        f.write_text(json.dumps(default_categories(), ensure_ascii=False, indent=2), encoding="utf-8")
+        print(_("Creado {f}. Editalo y luego ejecuta: python reels.py classify", f=f))
         return
-    print("Categorias activas" + (" (de categorias.json)" if f.exists() else " (de fabrica)") + ":")
+    print(_("Categorias activas (de categorias.json):") if f.exists() else _("Categorias activas (de fabrica):"))
     for cat, words in load_categories().items():
-        print(f"  {cat}: {len(words)} palabras")
+        print(_("  {cat}: {n} palabras", cat=cat, n=len(words)))
 
 
 def fix_text(s):
@@ -633,7 +666,7 @@ def _json_files(path):
         try:
             data = json.loads(f.read_text(encoding="utf-8-sig"))
         except Exception as e:
-            print(f"  (salto {f.name}: {e})")
+            print(_("  (salto {f}: {e})", f=f.name, e=e))
             continue
         yield f, doc_kind(f, data), data
 
@@ -651,7 +684,7 @@ def list_chats(path):
         found = []
         walk(data, {}, found)
         t = _chat_title(f, data)
-        chats[t] = chats.get(t, 0) + len({u for u, _ in found})
+        chats[t] = chats.get(t, 0) + len({u for u, __ in found})
     return chats
 
 
@@ -665,11 +698,11 @@ def pick_chat(chats, wanted):
     if len(cands) == 1:
         return cands[0]
     if not cands:
-        print(f"No encontre ningun chat que coincida con '{wanted}'. Usa --list-chats para ver los nombres.")
+        print(_("No encontre ningun chat que coincida con '{w}'. Usa --list-chats para ver los nombres.", w=wanted))
     else:
-        print(f"'{wanted}' coincide con varios chats; se mas especifico:")
+        print(_("'{w}' coincide con varios chats; se mas especifico:", w=wanted))
         for t in cands:
-            print(f"  - {t} ({chats[t]} enlaces)")
+            print(_("  - {t} ({n} enlaces)", t=t, n=chats[t]))
     return None
 
 
@@ -714,12 +747,12 @@ def collect(path, chat=None, with_saved=False):
                 walk(e, {"uploader": fix_text(e.get("title") or ""), "source": "guardados"}, found)
         elif kind == "chat":
             walk(data, {}, found)
-            for _, ctx in found:
+            for __, ctx in found:
                 ctx["source"] = "chat"
         else:  # generico (archivo suelto o carpeta "saved")
             walk(data, {}, found)
             name = f.as_posix().lower()
-            for _, ctx in found:
+            for __, ctx in found:
                 ctx["source"] = "chat" if ("messages" in name or "inbox" in name) else "guardados"
         results += found
     if chat:
@@ -793,17 +826,17 @@ def cmd_import(args):
             if getattr(args, "list_chats", False):
                 for t, n in sorted(chats.items(), key=lambda x: -x[1]):
                     print(f"{n:6d}  {t}")
-                print(f"({len(chats)} chats)")
+                print(_("({n} chats)", n=len(chats)))
                 return
             chat = pick_chat(chats, args.chat)
             if chat is None:
                 sys.exit(1)
-            print(f"Importando solo el chat: {chat}")
+            print(_("Importando solo el chat: {chat}", chat=chat))
         found = collect(root, chat, getattr(args, "with_saved", False))
     if not found:
-        print("No encontre ningun enlace de Instagram. Revisa que:\n"
-              "  - descomprimiste el export (o pasas el .zip directamente),\n"
-              "  - lo pediste en formato JSON o HTML y con 'Guardado' y/o 'Mensajes' marcados.")
+        print(_("No encontre ningun enlace de Instagram. Revisa que:\n"
+                "  - descomprimiste el export (o pasas el .zip directamente),\n"
+                "  - lo pediste en formato JSON o HTML y con 'Guardado' y/o 'Mensajes' marcados."))
         return
     con = db()
     new = 0
@@ -815,7 +848,7 @@ def cmd_import(args):
     con.commit()
     total = con.execute("SELECT COUNT(*) FROM reels").fetchone()[0]
     apar = con.execute("SELECT COUNT(*) FROM sightings").fetchone()[0]
-    print(f"Enlaces unicos encontrados: {len(seen)} | nuevos: {new} | total en base: {total} | apariciones: {apar}")
+    print(_("Enlaces unicos encontrados: {n} | nuevos: {new} | total en base: {total} | apariciones: {apar}", n=len(seen), new=new, total=total, apar=apar))
 
 
 def yt_dlp_base(args):
@@ -834,7 +867,7 @@ def run_cmd(cmd, timeout):
         return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
                               errors="replace", timeout=timeout, env=env)
     except subprocess.TimeoutExpired:
-        return subprocess.CompletedProcess(cmd, 1, "", f"timeout: yt-dlp tardo mas de {timeout}s")
+        return subprocess.CompletedProcess(cmd, 1, "", _("timeout: yt-dlp tardo mas de {t}s", t=timeout))
 
 
 _whisper = None
@@ -845,7 +878,7 @@ def transcribe(url, args):
     try:
         from faster_whisper import WhisperModel
     except ImportError:
-        raise RuntimeError("Falta faster-whisper: pip install faster-whisper")
+        raise RuntimeError(_("Falta faster-whisper: pip install faster-whisper"))
     if _whisper is None:
         _whisper = WhisperModel(args.whisper_model, compute_type="int8")
     with tempfile.TemporaryDirectory() as tmp:
@@ -854,29 +887,29 @@ def transcribe(url, args):
         r = run_cmd(cmd, timeout=300)
         files = list(Path(tmp).glob("a.*"))
         if r.returncode != 0 or not files:
-            raise RuntimeError("no pude bajar el audio: " + r.stderr.strip()[-200:])
-        segments, _ = _whisper.transcribe(str(files[0]))
+            raise RuntimeError(_("no pude bajar el audio: {e}", e=r.stderr.strip()[-200:]))
+        segments, __ = _whisper.transcribe(str(files[0]))
         return " ".join(s.text.strip() for s in segments)
 
 
 def cmd_fetch(args):
     if not getattr(args, "force_old", False):
-        sys.exit("El 'fetch' antiguo no tiene pausas ni freno y usa tu sesion de Instagram: no lo uses.\n"
-                 "Usa en su lugar:  python reels.py audio --help   y   python reels.py transcribe\n"
-                 "(sin sesion, con pausas y freno de emergencia). Para forzar el antiguo: fetch --force-old")
+        sys.exit(_("El 'fetch' antiguo no tiene pausas ni freno y usa tu sesion de Instagram: no lo uses.\n"
+                   "Usa en su lugar:  python reels.py audio --help   y   python reels.py transcribe\n"
+                   "(sin sesion, con pausas y freno de emergencia). Para forzar el antiguo: fetch --force-old"))
     con = db()
     q = "SELECT * FROM reels WHERE status != 'ok'" if not args.retry_all else "SELECT * FROM reels"
     rows = con.execute(q + (f" LIMIT {args.limit}" if args.limit else "")).fetchall()
-    print(f"Procesando {len(rows)} reels...")
+    print(_("Procesando {n} reels...", n=len(rows)))
     for i, row in enumerate(rows, 1):
         print(f"[{i}/{len(rows)}] {row['url']}", end=" ", flush=True)
         cmd = yt_dlp_base(args) + ["--dump-json", "--skip-download", "--no-warnings", row["url"]]
         r = run_cmd(cmd, timeout=120)
         if r.returncode != 0:
-            err = r.stderr.strip().splitlines()[-1] if r.stderr.strip() else "error desconocido"
+            err = r.stderr.strip().splitlines()[-1] if r.stderr.strip() else _("error desconocido")
             con.execute("UPDATE reels SET status='error', error=? WHERE code=?", (err[:300], row["code"]))
             con.commit()
-            print("-> ERROR:", err[:100])
+            print(_("-> ERROR: {e}", e=err[:100]))
             continue
         info = json.loads(r.stdout.splitlines()[0])
         caption = info.get("description") or info.get("title") or ""
@@ -887,7 +920,7 @@ def cmd_fetch(args):
                 transcript = transcribe(row["url"], args)
             except Exception as e:
                 transcript = ""
-                print(f"(sin transcripcion: {e})", end=" ")
+                print(_("(sin transcripcion: {e})", e=e), end=" ")
         con.execute(
             """UPDATE reels SET uploader=?, caption=?, duration=?, posted=?, likes=?, hashtags=?,
                transcript=?, status='ok', error='' WHERE code=?""",
@@ -895,7 +928,7 @@ def cmd_fetch(args):
              info.get("upload_date") or "", info.get("like_count"), tags, transcript, row["code"]),
         )
         reclassify(con, [row["code"]])  # respeta category_manual
-        print("-> ok")
+        print(_("-> ok"))
 
 
 def cmd_report(args):
@@ -903,7 +936,7 @@ def cmd_report(args):
     rows = [dict(r) for r in con.execute("SELECT * FROM reels ORDER BY saved_at DESC")]
     ctxs = {}  # code -> colecciones y chats donde aparece, sin repetir
     for sg in con.execute("SELECT code, source, collection, chat FROM sightings ORDER BY id"):
-        label = ("coleccion: " + sg["collection"]) if sg["collection"] else (sg["chat"] if sg["source"] == "chat" else sg["source"])
+        label = _("coleccion: {c}", c=sg["collection"]) if sg["collection"] else (sg["chat"] if sg["source"] == "chat" else sg["source"])
         if label and label not in ctxs.setdefault(sg["code"], []):
             ctxs[sg["code"]].append(label)
     for r in rows:
@@ -915,11 +948,12 @@ def cmd_report(args):
         w.writeheader()
         w.writerows(rows)
 
+    t_transcript = _("Transcripcion")
     cards = []
     for r in rows:
-        body = r["caption"] or r["note"] or r["error"] or "(sin datos todavia)"
+        body = r["caption"] or r["note"] or r["error"] or _("(sin datos todavia)")
         meta = " · ".join(x for x in [r["category"], r["kind"] if r["kind"] != "reel" else "", r["source"], r["apariciones"] or r["chat"], r["sender"], r["saved_at"], r["uploader"]] if x)
-        tr = f"<details><summary>Transcripcion</summary><p>{html.escape(r['transcript'])}</p></details>" if r["transcript"] else ""
+        tr = f"<details><summary>{t_transcript}</summary><p>{html.escape(r['transcript'])}</p></details>" if r["transcript"] else ""
         text = " ".join(str(r.get(k) or "") for k in ("caption", "uploader", "transcript", "chat", "note", "hashtags", "apariciones"))
         cards.append(
             f'<div class="card" data-s="{html.escape(text.lower())}" data-src="{html.escape(r["source"] or "")}" data-cat="{html.escape(r["category"] or "")}">'
@@ -928,24 +962,30 @@ def cmd_report(args):
             f'<p>{html.escape(body)}</p><div class="tags">{html.escape(r["hashtags"] or "")}</div>{tr}</div>'
         )
     cat_opts = ''.join(f'<option>{html.escape(c)}</option>' for c in sorted({r['category'] for r in rows if r['category']}))
-    page = f"""<!DOCTYPE html><html lang="es"><meta charset="utf-8"><title>Mis reels</title>
+    t_title, t_search, t_all, t_allcats = _("Mis reels"), _("Buscar en descripcion, transcripcion, chat..."), _("Todo"), _("Todas las categorias")
+
+    def opt(v, label):  # el valor se guarda tal cual en la base; solo se traduce lo que se ve
+        return f"<option>{v}</option>" if label == v else f'<option value="{v}">{label}</option>'
+    opt_g, opt_c, opt_l = opt("guardados", _("guardados")), opt("chat", _("chat")), opt("lista", _("lista"))
+    page = f"""<!DOCTYPE html><html lang="{i18n.get_lang()}"><meta charset="utf-8"><title>{t_title}</title>
 <style>body{{font:15px system-ui;max-width:820px;margin:2rem auto;padding:0 1rem;background:#fafafa}}
 input,select{{padding:.6rem;font-size:1rem;margin-bottom:1rem}}input{{width:65%}}
 .card{{background:#fff;border:1px solid #ddd;border-radius:8px;padding:1rem;margin-bottom:.8rem}}
 .meta{{color:#666;font-size:.85rem;margin:.3rem 0}}.tags{{color:#0a58ca;font-size:.85rem}}
 p{{white-space:pre-wrap;margin:.4rem 0}}</style>
-<h1>Mis reels ({len(rows)})</h1>
-<input id="q" placeholder="Buscar en descripcion, transcripcion, chat..." oninput="f()">
-<select id="src" onchange="f()"><option value="">Todo</option><option>guardados</option><option>chat</option><option>lista</option></select>
-<select id="cat" onchange="f()"><option value="">Todas las categorias</option>{cat_opts}</select>
+<h1>{t_title} ({len(rows)})</h1>
+<input id="q" placeholder="{t_search}" oninput="f()">
+<select id="src" onchange="f()"><option value="">{t_all}</option>{opt_g}{opt_c}{opt_l}</select>
+<select id="cat" onchange="f()"><option value="">{t_allcats}</option>{cat_opts}</select>
 <div id="c">{''.join(cards)}</div>
 <script>function f(){{const q=document.getElementById('q').value.toLowerCase(),s=document.getElementById('src').value,k=document.getElementById('cat').value;
 document.querySelectorAll('.card').forEach(c=>c.style.display=(c.dataset.s.includes(q)&&(!s||c.dataset.src===s)&&(!k||c.dataset.cat===k))?'':'none')}}</script></html>"""
     (HERE / "report.html").write_text(page, encoding="utf-8")
-    print(f"Listo: {HERE / 'report.html'} y {HERE / 'reels.csv'} ({len(rows)} reels)")
+    print(_("Listo: {a} y {b} ({n} reels)", a=HERE / 'report.html', b=HERE / 'reels.csv', n=len(rows)))
 
 
 ACTIONS = ("probar", "leer", "inspiracion", "referencia", "nada")
+ACTION_ALIASES = {"try": "probar", "read": "leer", "inspiration": "inspiracion", "reference": "referencia", "none": "nada"}
 
 
 def _body(r):
@@ -971,7 +1011,7 @@ def load_projects():
                 elif isinstance(v, list):
                     words[str(k)] = [str(w) for w in v]
         except Exception as e:
-            print(f"  (proyectos.json no se pudo leer: {e}; sin proyectos)")
+            print(_("  (proyectos.json no se pudo leer: {e}; sin proyectos)", e=e))
     return words, opts
 
 
@@ -1037,7 +1077,7 @@ def cmd_refresh_repos(con, max_n=60, stale_days=7):
         rp = repo_of(r["url"])
         if rp and (not r["repo_checked"] or r["repo_checked"] < limit):
             todo.setdefault(rp, []).append(r["key"])
-    print(f"{len(todo)} repos por consultar (maximo {max_n} en esta pasada)")
+    print(_("{n} repos por consultar (maximo {m} en esta pasada)", n=len(todo), m=max_n))
     done = 0
     for (owner, repo), keys in list(todo.items())[:max_n]:
         req = urllib.request.Request(f"https://api.github.com/repos/{owner}/{repo}", headers={"User-Agent": "reels-extractor"})
@@ -1048,7 +1088,7 @@ def cmd_refresh_repos(con, max_n=60, stale_days=7):
             vals = (d.get("stargazers_count", -1), (d.get("pushed_at") or "")[:10], (d.get("created_at") or "")[:10], state)
         except urllib.error.HTTPError as e:
             if e.code in (403, 429):
-                print("  limite de GitHub alcanzado; sigue en una hora")
+                print(_("  limite de GitHub alcanzado; sigue en una hora"))
                 break
             vals = (-1, "", "", "no_existe" if e.code == 404 else f"error {e.code}")
         except Exception as e:
@@ -1059,7 +1099,7 @@ def cmd_refresh_repos(con, max_n=60, stale_days=7):
                         (*vals, datetime.now().strftime("%Y-%m-%d"), k))
         con.commit()
         done += 1
-    print(f"Repos actualizados: {done}")
+    print(_("Repos actualizados: {n}", n=done))
 
 
 def cmd_tools(args):
@@ -1070,7 +1110,7 @@ def cmd_tools(args):
     if getattr(args, "export", None):
         import reels_server
         Path(args.export).write_text(reels_server.skills_markdown(con), encoding="utf-8")
-        print(f"Skills exportadas a {args.export}")
+        print(_("Skills exportadas a {f}", f=args.export))
         return
     if args.import_file:
         ok = 0
@@ -1081,16 +1121,16 @@ def cmd_tools(args):
                 d = json.loads(line)
                 url = str(d.get("url", ""))
                 if url and not url.startswith("https://"):
-                    raise ValueError("url debe empezar por https://")
+                    raise ValueError(_("url debe empezar por https://"))
                 k = tool_key(d["name"])
                 con.execute("INSERT OR IGNORE INTO herramientas (key,name) VALUES (?,?)", (k, d["name"]))
                 con.execute("UPDATE herramientas SET name=?, url=?, info=?, updated=? WHERE key=?",
                             (d["name"], url, str(d.get("info", ""))[:700], datetime.now().strftime("%Y-%m-%d"), k))
                 ok += 1
             except Exception as e:
-                print(f"  linea {ln}: {e}")
+                print(_("  linea {ln}: {e}", ln=ln, e=e))
         con.commit()
-        print(f"Herramientas importadas: {ok}")
+        print(_("Herramientas importadas: {n}", n=ok))
         return
     q = "SELECT * FROM herramientas" + (" WHERE status=?" if args.status else "") + " ORDER BY status, name"
     for r in con.execute(q, (args.status,) if args.status else ()):
@@ -1106,7 +1146,7 @@ def pending_fichas(con, category=None):
     for r in rows:
         if not r["transcript"] and (len(_body(r)) < 15 or reels_media.LEAD_RE.search(r["caption"] or r["note"] or "")) and len(_body(r)) < 60:
             con.execute("""INSERT OR REPLACE INTO fichas (code,what,use,action,value,src,made_at) VALUES (?,?,?,?,?,?,?)""",
-                        (r["code"], "(sin contenido en el caption: gancho o vacio)", "", "nada", 0, "caption",
+                        (r["code"], _("(sin contenido en el caption: gancho o vacio)"), "", "nada", 0, "caption",
                          datetime.now().strftime("%Y-%m-%d %H:%M")))
         else:
             pend.append(r)
@@ -1122,10 +1162,11 @@ def cmd_fichas(args):
     con = db()
     if args.stats:
         for a, n, v in con.execute("SELECT action, COUNT(*), ROUND(AVG(value),1) FROM fichas GROUP BY 1 ORDER BY 2 DESC"):
-            print(f"  {a or '(sin accion)'}: {n}  (valor medio {v})")
-        print(f"  {con.execute('SELECT COUNT(*) FROM fichas').fetchone()[0]} fichas de {con.execute('SELECT COUNT(*) FROM reels').fetchone()[0]} reels")
+            print(_("  {a}: {n}  (valor medio {v})", a=a or _("(sin accion)"), n=n, v=v))
+        print(_("  {n} fichas de {m} reels", n=con.execute('SELECT COUNT(*) FROM fichas').fetchone()[0],
+                m=con.execute('SELECT COUNT(*) FROM reels').fetchone()[0]))
         for p, n in con.execute("SELECT project, COUNT(*) FROM fichas WHERE project!='' GROUP BY 1 ORDER BY 2 DESC"):
-            print(f"  proyecto {p}: {n}")
+            print(_("  proyecto {p}: {n}", p=p, n=n))
         return
     if args.import_file:
         ok = bad = 0
@@ -1137,13 +1178,15 @@ def cmd_fichas(args):
                 code = d["code"]
                 row = con.execute("SELECT transcript FROM reels WHERE code=?", (code,)).fetchone()
                 if row is None:
-                    raise ValueError("reel inexistente")
-                action = d.get("action", "")
+                    raise ValueError(_("reel inexistente"))
+                action = str(d.get("action", "")).strip().lower()
+                action = ACTION_ALIASES.get(action, action)  # acepta tambien try/read/inspiration/reference/none
                 if action not in ACTIONS:
-                    raise ValueError(f"accion invalida '{action}'")
+                    raise ValueError(_("accion invalida '{a}' (validas: {v})", a=d.get("action", ""),
+                                       v=", ".join(ACTIONS) + " / " + ", ".join(ACTION_ALIASES)))
                 value = int(d.get("value", 0))
                 if not 0 <= value <= 3:
-                    raise ValueError("value debe ser 0-3")
+                    raise ValueError(_("value debe ser 0-3"))
                 tools = d.get("tools", [])
                 tools = ", ".join(tools) if isinstance(tools, list) else str(tools)
                 con.execute("""INSERT OR REPLACE INTO fichas (code,what,use,action,tools,project,value,src,made_at)
@@ -1159,18 +1202,18 @@ def cmd_fichas(args):
                 ok += 1
             except Exception as e:
                 bad += 1
-                print(f"  linea {ln}: {e}")
+                print(_("  linea {ln}: {e}", ln=ln, e=e))
         con.commit()
-        print(f"Fichas importadas: {ok} | con error: {bad}")
+        print(_("Fichas importadas: {ok} | con error: {bad}", ok=ok, bad=bad))
         return
     # listar pendientes (para leerlos y resumirlos). Los vacios o ganchos sin voz se marcan 'nada' solos.
     pend = pending_fichas(con, args.category)
-    order = {"IA y desarrollo": 0}
+    order = {_("IA y desarrollo"): 0}
     pend.sort(key=lambda r: (order.get(r["category"], 1), r["category"], r["saved_at"] or ""))
-    print(f"{len(pend)} reels sin ficha (se muestran {min(args.limit, len(pend))})")
+    print(_("{n} reels sin ficha (se muestran {m})", n=len(pend), m=min(args.limit, len(pend))))
     for r in pend[:args.limit]:
         tags = " ".join((r["hashtags"] or "").split()[:8]) if len(_body(r)) < 40 else ""
-        voz = f" || VOZ: {r['transcript'][:600]}" if r["transcript"] else ""
+        voz = _(" || VOZ: {t}", t=r['transcript'][:600]) if r["transcript"] else ""
         print(f"{r['code']} | {r['category']} | @{r['uploader'] or '-'} | {_body(r)[:args.chars]} {tags}{voz}")
 
 
@@ -1223,86 +1266,94 @@ def cmd_doctor(args):
     """Informe de salud: versiones de las herramientas y si todo lo necesario esta listo."""
     import importlib.util
     import shutil
-    print(f"Python        : {sys.version.split()[0]}")
+    print(_("Python        : {v}", v=sys.version.split()[0]))
     ytd = shutil.which("yt-dlp")
     if ytd:
         v = run_cmd([ytd, "--version"], 20).stdout.strip()
-        print(f"yt-dlp        : {v}")
+        print(_("yt-dlp        : {v}", v=v))
         try:
             y, m, d = (int(x) for x in v.split(".")[:3])
             if (y, m, d) < (2026, 8, 19):
-                print("  AVISO: version anterior a 2026.08.19; Instagram cambio y puede fallar. Ejecuta: yt-dlp -U")
+                print(_("  AVISO: version anterior a 2026.08.19; Instagram cambio y puede fallar. Ejecuta: yt-dlp -U"))
         except ValueError:
-            print("  (no pude interpretar la version)")
+            print(_("  (no pude interpretar la version)"))
     else:
-        print("yt-dlp        : NO ENCONTRADO (pip install yt-dlp)")
+        print(_("yt-dlp        : NO ENCONTRADO (pip install yt-dlp)"))
     ff = shutil.which("ffmpeg")
-    print(f"ffmpeg        : {'ok' if ff else 'NO ENCONTRADO (hace falta para transcribir)'}")
+    print(_("ffmpeg        : {s}", s="ok" if ff else _("NO ENCONTRADO (hace falta para transcribir)")))
     prof = Path(os.environ.get("APPDATA", "")) / "Mozilla" / "Firefox" / "Profiles"
     has_ff = prof.is_dir() and any(prof.iterdir())
-    print(f"Perfil Firefox: {'ok' if has_ff else 'no encontrado (recomendado para las cookies de Instagram)'}")
-    print(f"faster-whisper: {'ok' if importlib.util.find_spec('faster_whisper') else 'no instalado (solo si usas --transcribe)'}")
+    print(_("Perfil Firefox: {s}", s="ok" if has_ff else _("no encontrado (recomendado para las cookies de Instagram)")))
+    print(_("faster-whisper: {s}", s="ok" if importlib.util.find_spec('faster_whisper') else _("no instalado (solo si usas --transcribe)")))
     n = db().execute("SELECT COUNT(*) FROM reels").fetchone()[0]
-    print(f"Base de datos : {DB_PATH} ({n} reels)")
+    print(_("Base de datos : {p} ({n} reels)", p=DB_PATH, n=n))
 
 
 def main():
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")  # emojis en nombres de chat no deben romper la consola de Windows
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(description=_("""Reels Extractor: saca la info de reels guardados o compartidos en chats de Instagram.
+
+Flujo:
+  1. python reels.py import <carpeta_export | archivo.json | links.txt>
+  2. python reels.py fetch [--cookies-from-browser firefox] [--transcribe]
+  3. python reels.py report      -> genera report.html + reels.csv
+
+Solo usa la libreria estandar de Python + yt-dlp (+ faster-whisper opcional).
+"""), formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    p = sub.add_parser("import", help="leer export de Instagram (carpeta/json) o un .txt con links")
+    p = sub.add_parser("import", help=_("leer export de Instagram (carpeta/json) o un .txt con links"))
     p.add_argument("path")
-    p.add_argument("--chat", help="importar SOLO este chat (nombre o parte del nombre), ignorando guardados y demas chats")
-    p.add_argument("--with-saved", action="store_true", help="con --chat: ademas importar los guardados reales")
-    p.add_argument("--list-chats", action="store_true", help="listar los chats del export con su n de enlaces y salir")
+    p.add_argument("--chat", help=_("importar SOLO este chat (nombre o parte del nombre), ignorando guardados y demas chats"))
+    p.add_argument("--with-saved", action="store_true", help=_("con --chat: ademas importar los guardados reales"))
+    p.add_argument("--list-chats", action="store_true", help=_("listar los chats del export con su n de enlaces y salir"))
     p.set_defaults(fn=cmd_import)
 
-    p = sub.add_parser("fetch", help="bajar caption/metadata (y transcribir) de cada reel")
-    p.add_argument("--cookies-from-browser", help="firefox (recomendado: en Windows chrome suele fallar), edge... Instagram suele exigir sesion")
-    p.add_argument("--cookies", help="archivo cookies.txt")
-    p.add_argument("--transcribe", action="store_true", help="transcribir audio con faster-whisper")
+    p = sub.add_parser("fetch", help=_("bajar caption/metadata (y transcribir) de cada reel"))
+    p.add_argument("--cookies-from-browser", help=_("firefox (recomendado: en Windows chrome suele fallar), edge... Instagram suele exigir sesion"))
+    p.add_argument("--cookies", help=_("archivo cookies.txt"))
+    p.add_argument("--transcribe", action="store_true", help=_("transcribir audio con faster-whisper"))
     p.add_argument("--whisper-model", default="small")
     p.add_argument("--limit", type=int, default=0)
     p.add_argument("--retry-all", action="store_true")
-    p.add_argument("--use-module", action="store_true", help="llamar yt-dlp como python -m yt_dlp")
-    p.add_argument("--force-old", action="store_true", help="OBSOLETO y arriesgado: usa 'audio' en su lugar")
+    p.add_argument("--use-module", action="store_true", help=_("llamar yt-dlp como python -m yt_dlp"))
+    p.add_argument("--force-old", action="store_true", help=_("OBSOLETO y arriesgado: usa 'audio' en su lugar"))
     p.set_defaults(fn=cmd_fetch)
 
-    p = sub.add_parser("audio", help="bajar el AUDIO de los reels sin iniciar sesion, con pausas y freno")
-    p.add_argument("--limit", type=int, default=20, help="cuantos reels como maximo en esta tanda (defecto 20)")
-    p.add_argument("--category", help="solo esta categoria, ej: \"IA y desarrollo\"")
-    p.add_argument("--weak", action="store_true", help="solo reels cuyo caption no dice nada (gancho, vacio o corto)")
-    p.add_argument("--daily-cap", type=int, default=150, help="maximo de intentos en 24 h (defecto 150)")
+    p = sub.add_parser("audio", help=_("bajar el AUDIO de los reels sin iniciar sesion, con pausas y freno"))
+    p.add_argument("--limit", type=int, default=20, help=_("cuantos reels como maximo en esta tanda (defecto 20)"))
+    p.add_argument("--category", help=_("solo esta categoria, ej: \"IA y desarrollo\""))
+    p.add_argument("--weak", action="store_true", help=_("solo reels cuyo caption no dice nada (gancho, vacio o corto)"))
+    p.add_argument("--daily-cap", type=int, default=150, help=_("maximo de intentos en 24 h (defecto 150)"))
     p.add_argument("--sleep-min", type=float, default=8)
     p.add_argument("--sleep-max", type=float, default=18)
-    p.add_argument("--batch", type=int, default=10, help="pausa larga cada N reels")
+    p.add_argument("--batch", type=int, default=10, help=_("pausa larga cada N reels"))
     p.add_argument("--batch-pause-min", type=float, default=120)
     p.add_argument("--batch-pause-max", type=float, default=240)
-    p.add_argument("--dry-run", action="store_true", help="mostrar que se bajaria, sin tocar la red")
-    p.add_argument("--status", action="store_true", help="ver el estado de lo bajado")
+    p.add_argument("--dry-run", action="store_true", help=_("mostrar que se bajaria, sin tocar la red"))
+    p.add_argument("--status", action="store_true", help=_("ver el estado de lo bajado"))
     p.set_defaults(fn=cmd_audio)
 
-    p = sub.add_parser("tools", help="herramientas/skills: importar info y enlaces (--import) o listar tu veredicto")
+    p = sub.add_parser("tools", help=_("herramientas/skills: importar info y enlaces (--import) o listar tu veredicto"))
     p.add_argument("--import", dest="import_file")
     p.add_argument("--status", choices=TOOL_STATUS[1:])
-    p.add_argument("--refresh", action="store_true", help="traer estrellas y ultimo commit de los repos de GitHub")
-    p.add_argument("--export", metavar="ARCHIVO.md", help="exportar tus skills por proyecto a Markdown")
+    p.add_argument("--refresh", action="store_true", help=_("traer estrellas y ultimo commit de los repos de GitHub"))
+    p.add_argument("--export", metavar="ARCHIVO.md", help=_("exportar tus skills por proyecto a Markdown"))
     p.set_defaults(fn=cmd_tools)
-    p = sub.add_parser("fichas", help="fichas de cada reel: listar pendientes, importar (--import) o ver estadisticas")
-    p.add_argument("--import", dest="import_file", help="archivo .jsonl con una ficha por linea")
+    p = sub.add_parser("fichas", help=_("fichas de cada reel: listar pendientes, importar (--import) o ver estadisticas"))
+    p.add_argument("--import", dest="import_file", help=_("archivo .jsonl con una ficha por linea"))
     p.add_argument("--stats", action="store_true")
     p.add_argument("--category")
     p.add_argument("--limit", type=int, default=40)
-    p.add_argument("--chars", type=int, default=380, help="caracteres de caption a mostrar")
+    p.add_argument("--chars", type=int, default=380, help=_("caracteres de caption a mostrar"))
     p.set_defaults(fn=cmd_fichas)
 
-    p = sub.add_parser("frames", help="reels SIN voz: bajar el video (calidad minima) y sacar fotogramas para leer el texto en pantalla")
+    p = sub.add_parser("frames", help=_("reels SIN voz: bajar el video (calidad minima) y sacar fotogramas para leer el texto en pantalla"))
     p.add_argument("--limit", type=int, default=20)
     p.add_argument("--category")
-    p.add_argument("--frames", type=int, default=12, help="fotogramas por reel, repartidos por todo el video (defecto 12 = 2 laminas)")
+    p.add_argument("--frames", type=int, default=12, help=_("fotogramas por reel, repartidos por todo el video (defecto 12 = 2 laminas)"))
     p.add_argument("--daily-cap", type=int, default=150)
     p.add_argument("--sleep-min", type=float, default=8)
     p.add_argument("--sleep-max", type=float, default=18)
@@ -1310,10 +1361,10 @@ def main():
     p.add_argument("--batch-pause-min", type=float, default=120)
     p.add_argument("--batch-pause-max", type=float, default=240)
     p.add_argument("--dry-run", action="store_true")
-    p.add_argument("--pending", action="store_true", help="listar los fotogramas ya bajados que faltan por leer")
+    p.add_argument("--pending", action="store_true", help=_("listar los fotogramas ya bajados que faltan por leer"))
     p.set_defaults(fn=cmd_frames)
 
-    p = sub.add_parser("thumbs", help="bajar la miniatura de cada reel (una peticion por reel, con pausas) para la galeria de la interfaz")
+    p = sub.add_parser("thumbs", help=_("bajar la miniatura de cada reel (una peticion por reel, con pausas) para la galeria de la interfaz"))
     p.add_argument("--limit", type=int, default=40)
     p.add_argument("--category")
     p.add_argument("--daily-cap", type=int, default=150)
@@ -1325,23 +1376,23 @@ def main():
     p.add_argument("--dry-run", action="store_true")
     p.set_defaults(fn=cmd_thumbs)
 
-    p = sub.add_parser("add", help="anadir reels por enlace y procesarlos (audio -> transcripcion -> fotogramas)")
-    p.add_argument("links", nargs="*", help="enlaces de Instagram (reel/p/tv)")
-    p.add_argument("--file", help="archivo de texto con enlaces")
-    p.add_argument("--no-process", action="store_true", help="solo registrar, sin descargar nada")
+    p = sub.add_parser("add", help=_("anadir reels por enlace y procesarlos (audio -> transcripcion -> fotogramas)"))
+    p.add_argument("links", nargs="*", help=_("enlaces de Instagram (reel/p/tv)"))
+    p.add_argument("--file", help=_("archivo de texto con enlaces"))
+    p.add_argument("--no-process", action="store_true", help=_("solo registrar, sin descargar nada"))
     p.add_argument("--batch", type=int, default=10)
     p.set_defaults(fn=cmd_add)
 
-    p = sub.add_parser("lote", help="preparar un lote de reels para que Claude Code escriba sus fichas (/fichas)")
-    p.add_argument("--limit", type=int, default=15, help="cuantos reels por lote (defecto 15)")
+    p = sub.add_parser("lote", help=_("preparar un lote de reels para que Claude Code escriba sus fichas (/fichas)"))
+    p.add_argument("--limit", type=int, default=15, help=_("cuantos reels por lote (defecto 15)"))
     p.add_argument("--category")
     p.set_defaults(fn=cmd_lote)
 
-    p = sub.add_parser("auto", help="repetir tandas solo: espera los bloqueos y el tope diario hasta terminar (Ctrl+C o datos/auto.stop para parar)")
-    p.add_argument("--categories", nargs="*", help="orden de categorias (defecto: IA y negocio, IA y desarrollo, el resto)")
-    p.add_argument("--limit", type=int, default=10, help="reels por tanda (defecto 10)")
-    p.add_argument("--block-wait", type=float, default=3, help="horas de espera tras un bloqueo (defecto 3)")
-    p.add_argument("--max-blocks", type=int, default=4, help="bloqueos seguidos antes de parar (defecto 4)")
+    p = sub.add_parser("auto", help=_("repetir tandas solo: espera los bloqueos y el tope diario hasta terminar (Ctrl+C o datos/auto.stop para parar)"))
+    p.add_argument("--categories", nargs="*", help=_("orden de categorias (defecto: IA y negocio, IA y desarrollo, el resto)"))
+    p.add_argument("--limit", type=int, default=10, help=_("reels por tanda (defecto 10)"))
+    p.add_argument("--block-wait", type=float, default=3, help=_("horas de espera tras un bloqueo (defecto 3)"))
+    p.add_argument("--max-blocks", type=int, default=4, help=_("bloqueos seguidos antes de parar (defecto 4)"))
     p.add_argument("--frames", type=int, default=12)
     p.add_argument("--daily-cap", type=int, default=150)
     p.add_argument("--sleep-min", type=float, default=8)
@@ -1354,10 +1405,10 @@ def main():
     p.add_argument("--keep-audio", action="store_true")
     p.set_defaults(fn=cmd_auto)
 
-    p = sub.add_parser("tanda", help="tanda completa: audio -> transcribir (con voz) -> fotogramas (sin voz)")
+    p = sub.add_parser("tanda", help=_("tanda completa: audio -> transcribir (con voz) -> fotogramas (sin voz)"))
     p.add_argument("--limit", type=int, default=6)
     p.add_argument("--category")
-    p.add_argument("--weak", action="store_true", help="solo reels cuyo caption no dice nada")
+    p.add_argument("--weak", action="store_true", help=_("solo reels cuyo caption no dice nada"))
     p.add_argument("--frames", type=int, default=12)
     p.add_argument("--status", action="store_true")
     p.add_argument("--pending", action="store_true")
@@ -1373,42 +1424,46 @@ def main():
     p.add_argument("--keep-audio", action="store_true")
     p.set_defaults(fn=cmd_tanda)
 
-    p = sub.add_parser("transcribe", help="transcribir en tu PC los audios bajados (faster-whisper, CPU)")
-    p.add_argument("--model", default="base", help="base (defecto, ligero) | small (mejor, mas lento)")
+    p = sub.add_parser("transcribe", help=_("transcribir en tu PC los audios bajados (faster-whisper, CPU)"))
+    p.add_argument("--model", default="base", help=_("base (defecto, ligero) | small (mejor, mas lento)"))
     p.add_argument("--beam", type=int, default=2)
     p.add_argument("--limit", type=int, default=0)
-    p.add_argument("--keep-audio", action="store_true", help="no borrar el audio tras transcribirlo")
+    p.add_argument("--keep-audio", action="store_true", help=_("no borrar el audio tras transcribirlo"))
     p.set_defaults(fn=cmd_transcribe)
 
-    p = sub.add_parser("serve", help="abrir la interfaz local en el navegador (solo en tu PC)")
+    p = sub.add_parser("serve", help=_("abrir la interfaz local en el navegador (solo en tu PC)"))
     p.add_argument("--port", type=int, default=8765)
     p.add_argument("--no-browser", action="store_true")
     p.set_defaults(fn=cmd_serve)
 
-    p = sub.add_parser("doctor", help="comprobar herramientas instaladas")
+    p = sub.add_parser("doctor", help=_("comprobar herramientas instaladas"))
     p.set_defaults(fn=cmd_doctor)
 
-    p = sub.add_parser("classify", help="(re)clasificar todos los reels; nunca pisa tus correcciones manuales")
+    p = sub.add_parser("classify", help=_("(re)clasificar todos los reels; nunca pisa tus correcciones manuales"))
     p.set_defaults(fn=cmd_classify)
 
-    p = sub.add_parser("label", help='corregir a mano: label "Categoria" <codigo|url> [...]  (--clear la quita)')
+    p = sub.add_parser("label", help=_('corregir a mano: label "Categoria" <codigo|url> [...]  (--clear la quita)'))
     p.add_argument("category", nargs="?", default="")
     p.add_argument("refs", nargs="+")
     p.add_argument("--clear", action="store_true")
     p.set_defaults(fn=cmd_label)
 
-    p = sub.add_parser("review", help="reels dudosos que conviene corregir a mano")
+    p = sub.add_parser("review", help=_("reels dudosos que conviene corregir a mano"))
     p.add_argument("--limit", type=int, default=20)
     p.set_defaults(fn=cmd_review)
 
-    p = sub.add_parser("evaluate", help="validacion cruzada sobre tus etiquetas manuales")
+    p = sub.add_parser("evaluate", help=_("validacion cruzada sobre tus etiquetas manuales"))
     p.set_defaults(fn=cmd_evaluate)
 
-    p = sub.add_parser("categories", help="ver o crear categorias.json (tus categorias y palabras clave)")
-    p.add_argument("--init", action="store_true", help="crear categorias.json con las de fabrica")
+    p = sub.add_parser("categories", help=_("ver o crear categorias.json (tus categorias y palabras clave)"))
+    p.add_argument("--init", action="store_true", help=_("crear categorias.json con las de fabrica"))
     p.set_defaults(fn=cmd_categories)
 
-    p = sub.add_parser("report", help="generar report.html y reels.csv")
+    p = sub.add_parser("lang", help=_("ver o cambiar el idioma (en / es)"))
+    p.add_argument("code", nargs="?", default="")
+    p.set_defaults(fn=cmd_lang)
+
+    p = sub.add_parser("report", help=_("generar report.html y reels.csv"))
     p.set_defaults(fn=cmd_report)
 
     args = ap.parse_args()

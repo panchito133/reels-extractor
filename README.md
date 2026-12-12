@@ -6,7 +6,7 @@ Turn the Instagram reels you saved (or that friends sent you in a chat) into sho
 
 Everything runs on your own PC. No API keys, no cloud: audio is transcribed locally with `faster-whisper`, and the cards are written by your own Claude Code subscription.
 
-> **Language note:** the command-line help, the web UI and the card format are currently in **Spanish**. The tool works with reels in any language (the transcription language is auto-detected). English UI is not done yet.
+> **Language:** English by default. For a Spanish interface, help and cards run `python reels.py lang es` (or set `REELS_LANG=es`). The tool works with reels in any language (the transcription language is auto-detected).
 
 ## What it does
 
@@ -63,7 +63,7 @@ Tested on Windows 11 with Python 3.10+. Other systems should work but are untest
 1. Request your Instagram data export (saved posts and/or messages, as JSON). Step by step in [EXPORT_GUIDE.md](EXPORT_GUIDE.md).
 2. `python reels.py import export.zip` (or try it with fake data: `python reels.py import sample/`)
 3. `python reels.py auto`: downloads audio slowly and transcribes it locally, waiting out blocks and the daily cap.
-4. `python reels.py lote`, then `/fichas` in Claude Code to write the cards (see [FICHAS.md](FICHAS.md); it is written in Spanish, and the cards come out in Spanish).
+4. `python reels.py lote`, then `/fichas` in Claude Code to write the cards (see [FICHAS.md](FICHAS.md); cards are written in the language you chose).
 5. `python reels.py serve` and open the interface at http://localhost:8765
 
 A single reel: `python reels.py add <reel-link>`. A manual batch: `python reels.py tanda --limit 10`.

@@ -1,0 +1,23 @@
+{
+"# Lote de fichas ({n} reels) - {stamp}": "# Fichas batch ({n} reels) - {stamp}",
+"Lee `{guide}` (criterios y formato) y haz esto:": "Read `{guide}` (criteria and format) and do this:",
+"Idioma de las fichas: espanol (escribe `what` y `use` en espanol).": "Language of the fichas: English (write `what` and `use` in English).",
+"1. Escribe UNA ficha por reel, en JSON de una linea cada una, en `{f}`.": "1. Write ONE ficha per reel, one JSON object per line, in `{f}`.",
+"2. Importa: `python reels.py fichas --import \"{f}\"`": "2. Import: `python reels.py fichas --import \"{f}\"`",
+"3. Al final, mira la seccion *Herramientas sin info* y, si hay, buscalas en la web, escribe `{f}` (name, url, info) e importa con `python reels.py tools --import \"ruta\"`.": "3. At the end, look at the *Tools without info* section and, if there are any, look them up on the web, write `{f}` (name, url, info) and import with `python reels.py tools --import \"path\"`.",
+"Proyectos validos: {p} (o vacio). ": "Valid projects: {p} (or empty). ",
+"No hay proyectos definidos: deja project vacio. ": "No projects defined: leave project empty. ",
+"Acciones validas: {a}.": "Valid actions: {a}.",
+"Tambien se aceptan los valores internos en espanol: {a}.": "The internal Spanish values are also accepted: {a}.",
+"Reutiliza estos nombres de herramientas si coinciden (misma escritura): ": "Reuse these tool names if they match (same spelling): ",
+"(ninguna aun)": "(none yet)",
+"- categoria: {c} | cuenta: @{u} | origen: {o}": "- category: {c} | account: @{u} | source: {o}",
+"- caption: {t}": "- caption: {t}",
+"- VOZ (transcripcion automatica, puede tener errores): {t}": "- VOICE (automatic transcript, may contain errors): {t}",
+"- SIN VOZ: lee estas laminas de fotogramas con la herramienta de leer imagenes y resume lo que se ve:": "- NO VOICE: read these frame sheets with the image-reading tool and summarize what is seen:",
+"## Herramientas sin info": "## Tools without info",
+"(ninguna)": "(none)",
+"Lote preparado: {batch} reels (listos en total: {ready}; esperando audio: {waiting}; herramientas sin info: {tools})": "Batch prepared: {batch} reels (ready in total: {ready}; waiting for audio: {waiting}; tools without info: {tools})",
+"Archivo: {f}": "File: {f}",
+"Siguiente: abre Claude Code en esta carpeta y escribe  /fichas": "Next: open Claude Code in this folder and type  /fichas"
+}

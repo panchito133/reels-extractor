@@ -25,6 +25,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 import reels
+from i18n import _
 
 SLEEP = time.sleep  # inyectable en tests
 RNG = random.Random()
@@ -136,10 +137,10 @@ def seconds_until_room(con, cap):
 
 
 def print_status(con):
-    print("Audio:")
+    print(_("Audio:"))
     for st, n in con.execute("SELECT COALESCE(NULLIF(audio_status,''),'pendiente'), COUNT(*) FROM reels WHERE kind='reel' GROUP BY 1 ORDER BY 2 DESC"):
-        print(f"  {st}: {n}")
-    print(f"Intentos en las ultimas 24 h: {used_window(con)}")
+        print(f"  {_('pendiente') if st == 'pendiente' else st}: {n}")
+    print(_("Intentos en las ultimas 24 h: {n}", n=used_window(con)))
 
 
 def cmd_audio(args):
@@ -149,8 +150,8 @@ def cmd_audio(args):
     used = used_window(con)
     room = max(0, args.daily_cap - used)
     rows = _candidates(con, args)[:room]
-    print(f"{len(rows)} reels a bajar (tope diario {args.daily_cap}, usados en 24 h: {used})"
-          + (" [simulacro: no se toca la red]" if args.dry_run else ""))
+    print(_("{n} reels a bajar (tope diario {cap}, usados en 24 h: {used})", n=len(rows), cap=args.daily_cap, used=used)
+          + (_(" [simulacro: no se toca la red]") if args.dry_run else ""))
     if args.dry_run:
         for r in rows:
             print(f"  {r['code']}  {r['category']:<20} @{(r['uploader'] or '-')[:16]:<16} {body_text(r)[:50]!r}")
@@ -175,7 +176,7 @@ def cmd_audio(args):
         if status == "silent":
             status = "no_speech"
             stats["no_speech"] = stats.get("no_speech", 0) + 1
-            print("-> sin pista de audio (pasara a fotogramas) ", end="")
+            print(_("-> sin pista de audio (pasara a fotogramas) "), end="")
         con.execute("UPDATE reels SET audio_status=?, audio_error=?, audio_tries=COALESCE(audio_tries,0)+1, audio_last=? WHERE code=?",
                     (status if status != "blocked" else "", err, _now(), r["code"]))
         con.commit()
@@ -184,46 +185,46 @@ def cmd_audio(args):
             # no que Instagram te limite. Se salta; si el siguiente tambien falla, es un bloqueo real y se para.
             last_blocked = True
             stats["skipped"] = stats.get("skipped", 0) + 1
-            print("-> falla (este reel pide login?): lo salto y pruebo el siguiente")
+            print(_("-> falla (este reel pide login?): lo salto y pruebo el siguiente"))
         elif status == "blocked":
             blocked = True
-            print("-> BLOQUEO")
-            print("\nINSTAGRAM HA PEDIDO LOGIN O TE LIMITA. Paro aqui para no empeorarlo.\n"
-                  f"  Detalle: {err}\n"
-                  "  Que hacer: no insistas hoy. Espera unas horas (o cambia de red: datos del movil) y vuelve a lanzar\n"
-                  "  el mismo comando; lo ya bajado no se repite. No uses tu cuenta ni VPN para saltarlo.")
+            print(_("-> BLOQUEO"))
+            print(_("\nINSTAGRAM HA PEDIDO LOGIN O TE LIMITA. Paro aqui para no empeorarlo.\n"
+                    "  Detalle: {err}\n"
+                    "  Que hacer: no insistas hoy. Espera unas horas (o cambia de red: datos del movil) y vuelve a lanzar\n"
+                    "  el mismo comando; lo ya bajado no se repite. No uses tu cuenta ni VPN para saltarlo.", err=err))
             break
         else:
             last_blocked = False
         if status == "blocked":
             pass  # reel saltado (ya contado arriba)
         elif status == "no_speech":
-            print("-> no_speech")
+            print(_("-> no_speech"))
         elif status == "ok":
             stats["ok"] += 1
-            print("-> ok")
+            print(_("-> ok"))
         elif status in ("dead", "not_video"):
             stats[status] += 1
             consecutive = 0 if status == "dead" else consecutive
-            print(f"-> {status} (no se reintenta)")
+            print(_("-> {status} (no se reintenta)", status=status))
         else:
             stats["transient"] += 1
             consecutive += 1
-            print(f"-> error temporal: {err[:80]}")
+            print(_("-> error temporal: {err}", err=err[:80]))
             if consecutive >= 5:
-                print("5 errores seguidos: aborto. Revisa tu conexion o espera un rato.")
+                print(_("5 errores seguidos: aborto. Revisa tu conexion o espera un rato."))
                 break
             if consecutive >= 3:
-                print("3 errores seguidos: pausa de 15 min.")
+                print(_("3 errores seguidos: pausa de 15 min."))
                 SLEEP(15 * 60)
         if i < len(rows):
             if i % args.batch == 0:
                 pause = RNG.uniform(args.batch_pause_min, args.batch_pause_max)
-                print(f"   (pausa larga de {pause / 60:.1f} min)")
+                print(_("   (pausa larga de {m:.1f} min)", m=pause / 60))
             else:
                 pause = RNG.uniform(args.sleep_min, args.sleep_max)
             SLEEP(pause)
-    print(f"Resumen: {stats}")
+    print(_("Resumen: {stats}", stats=stats))
     return {**stats, "blocked": blocked}
 
 
@@ -232,7 +233,7 @@ def load_model(name):
     try:
         from faster_whisper import WhisperModel
     except ImportError:
-        sys.exit("Falta faster-whisper: python -m pip install faster-whisper")
+        sys.exit(_("Falta faster-whisper: python -m pip install faster-whisper"))
     return WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=4)
 
 
@@ -261,8 +262,8 @@ def cmd_transcribe(args, model=None):
     if args.limit:
         rows = rows[:args.limit]
     if not rows:
-        return print("No hay audios pendientes de transcribir (usa primero: python reels.py audio ...).")
-    print(f"Transcribiendo {len(rows)} audios con el modelo '{args.model}' en CPU...")
+        return print(_("No hay audios pendientes de transcribir (usa primero: python reels.py audio ...)."))
+    print(_("Transcribiendo {n} audios con el modelo '{model}' en CPU...", n=len(rows), model=args.model))
     model = model or load_model(args.model)
     done = []
     for i, r in enumerate(rows, 1):
@@ -273,18 +274,19 @@ def cmd_transcribe(args, model=None):
         dt = time.perf_counter() - t0
         if len(text) < 15:
             con.execute("UPDATE reels SET audio_status='no_speech' WHERE code=?", (r["code"],))
-            print(f"[{i}/{len(rows)}] {r['code']} sin voz aprovechable ({dt:.0f}s)")
+            print(_("[{i}/{n}] {code} sin voz aprovechable ({dt:.0f}s)", i=i, n=len(rows), code=r["code"], dt=dt))
         else:
             con.execute("UPDATE reels SET transcript=?, transcript_lang=?, audio_status='done' WHERE code=?",
                         (text, getattr(info, "language", "") or "", r["code"]))
             done.append(r["code"])
-            print(f"[{i}/{len(rows)}] {r['code']} {len(text)} caracteres, idioma {getattr(info, 'language', '?')} ({dt:.0f}s)")
+            print(_("[{i}/{n}] {code} {chars} caracteres, idioma {lang} ({dt:.0f}s)", i=i, n=len(rows), code=r["code"], chars=len(text),
+                    lang=getattr(info, "language", "?"), dt=dt))
         con.commit()
         if not args.keep_audio:
             f.unlink(missing_ok=True)
     if done:
         reels.reclassify(con, done)
-        print(f"Reclasificados {len(done)} reels con su transcripcion.")
+        print(_("Reclasificados {n} reels con su transcripcion.", n=len(done)))
 
 
 # ---------------- Fotogramas: reels SIN voz (el contenido esta en el texto en pantalla) ----------------
@@ -351,15 +353,15 @@ def cmd_frames(args):
     root = frames_dir()
     if args.pending:
         rows = con.execute("SELECT code, category, uploader FROM reels WHERE frames_status='ok' ORDER BY saved_at DESC").fetchall()
-        print(f"{len(rows)} reels con fotogramas por leer (laminas en {root}):")
+        print(_("{n} reels con fotogramas por leer (laminas en {root}):", n=len(rows), root=root))
         for r in rows:
             print(f"  {r['code']}  {r['category']:<20} @{(r['uploader'] or '-')[:16]}  " + " ".join(str(f) for f in sorted((root / r['code']).glob('sheet*.jpg'))))
         return
     used = used_window(con)
     room = max(0, args.daily_cap - used)
     rows = _frame_candidates(con, args)[:room]
-    print(f"{len(rows)} reels sin voz a bajar como fotogramas (tope diario {args.daily_cap}, usados en 24 h: {used})"
-          + (" [simulacro: no se toca la red]" if args.dry_run else ""))
+    print(_("{n} reels sin voz a bajar como fotogramas (tope diario {cap}, usados en 24 h: {used})", n=len(rows), cap=args.daily_cap, used=used)
+          + (_(" [simulacro: no se toca la red]") if args.dry_run else ""))
     if args.dry_run:
         for r in rows:
             print(f"  {r['code']}  {r['category']:<20} @{(r['uploader'] or '-')[:16]:<16} {body_text(r)[:50]!r}")
@@ -393,34 +395,34 @@ def cmd_frames(args):
         con.commit()
         if status == "blocked":
             blocked = True
-            print("-> BLOQUEO")
-            print("\nINSTAGRAM HA PEDIDO LOGIN O TE LIMITA. Paro aqui para no empeorarlo.\n"
-                  f"  Detalle: {err}\n"
-                  "  Que hacer: no insistas hoy. Espera unas horas (o cambia de red) y vuelve a lanzar el mismo comando.")
+            print(_("-> BLOQUEO"))
+            print(_("\nINSTAGRAM HA PEDIDO LOGIN O TE LIMITA. Paro aqui para no empeorarlo.\n"
+                    "  Detalle: {err}\n"
+                    "  Que hacer: no insistas hoy. Espera unas horas (o cambia de red) y vuelve a lanzar el mismo comando.", err=err))
             break
         if status == "ok":
             stats["ok"] += 1
-            print(f"-> ok ({len(sheets)} laminas)")
+            print(_("-> ok ({n} laminas)", n=len(sheets)))
         elif status in ("dead", "not_video"):
             stats[status] += 1
-            print(f"-> {status} (no se reintenta)")
+            print(_("-> {status} (no se reintenta)", status=status))
         else:
             stats["transient"] += 1
             consecutive += 1
-            print(f"-> error temporal: {err[:80]}")
+            print(_("-> error temporal: {err}", err=err[:80]))
             if consecutive >= 5:
-                print("5 errores seguidos: aborto. Revisa tu conexion o espera un rato.")
+                print(_("5 errores seguidos: aborto. Revisa tu conexion o espera un rato."))
                 break
         if i < len(rows):
             if i % args.batch == 0:
                 pause = RNG.uniform(args.batch_pause_min, args.batch_pause_max)
-                print(f"   (pausa larga de {pause / 60:.1f} min)")
+                print(_("   (pausa larga de {m:.1f} min)", m=pause / 60))
             else:
                 pause = RNG.uniform(args.sleep_min, args.sleep_max)
             SLEEP(pause)
-    print(f"Resumen: {stats}")
+    print(_("Resumen: {stats}", stats=stats))
     if stats["ok"]:
-        print("Siguiente: leer las laminas (frames --pending) y escribir las fichas.")
+        print(_("Siguiente: leer las laminas (frames --pending) y escribir las fichas."))
     return {**stats, "blocked": blocked}
 
 
@@ -472,8 +474,8 @@ def cmd_thumbs(args):
     used = used_window(con)
     room = max(0, args.daily_cap - used)
     rows = _thumb_candidates(con, args)[:room]
-    print(f"{len(rows)} miniaturas a bajar (tope diario {args.daily_cap}, usados en 24 h: {used})"
-          + (" [simulacro: no se toca la red]" if args.dry_run else ""))
+    print(_("{n} miniaturas a bajar (tope diario {cap}, usados en 24 h: {used})", n=len(rows), cap=args.daily_cap, used=used)
+          + (_(" [simulacro: no se toca la red]") if args.dry_run else ""))
     if args.dry_run:
         for r in rows:
             print(f"  {r['code']}  {r['category']:<22} @{(r['uploader'] or '-')[:16]}")
@@ -508,28 +510,28 @@ def cmd_thumbs(args):
         con.commit()
         if status == "blocked":
             blocked = True
-            print("-> BLOQUEO")
-            print("\nINSTAGRAM HA PEDIDO LOGIN O TE LIMITA. Paro aqui para no empeorarlo.\n"
-                  f"  Detalle: {err}\n"
-                  "  Que hacer: no insistas hoy. Espera unas horas (o cambia de red) y vuelve a lanzar el mismo comando.")
+            print(_("-> BLOQUEO"))
+            print(_("\nINSTAGRAM HA PEDIDO LOGIN O TE LIMITA. Paro aqui para no empeorarlo.\n"
+                    "  Detalle: {err}\n"
+                    "  Que hacer: no insistas hoy. Espera unas horas (o cambia de red) y vuelve a lanzar el mismo comando.", err=err))
             break
         if status == "ok":
             stats["ok"] += 1
-            print("-> ok")
+            print(_("-> ok"))
         elif status == "dead":
             stats["dead"] += 1
-            print("-> dead (no se reintenta)")
+            print(_("-> dead (no se reintenta)"))
         else:
             stats["transient"] += 1
             consecutive += 1
-            print(f"-> error temporal: {err[:80]}")
+            print(_("-> error temporal: {err}", err=err[:80]))
             if consecutive >= 5:
-                print("5 errores seguidos: aborto. Revisa tu conexion o espera un rato.")
+                print(_("5 errores seguidos: aborto. Revisa tu conexion o espera un rato."))
                 break
         if i < len(rows):
             if i % args.batch == 0:
                 pause = RNG.uniform(args.batch_pause_min, args.batch_pause_max)
-                print(f"   (pausa larga de {pause / 60:.1f} min)")
+                print(_("   (pausa larga de {m:.1f} min)", m=pause / 60))
             else:
                 pause = RNG.uniform(args.sleep_min, args.sleep_max)
             SLEEP(pause)
@@ -537,7 +539,7 @@ def cmd_thumbs(args):
         (root / "_tmp").rmdir()
     except OSError:
         pass
-    print(f"Resumen: {stats}")
+    print(_("Resumen: {stats}", stats=stats))
     return {**stats, "blocked": blocked}
 
 
@@ -547,13 +549,13 @@ def cmd_tanda(args):
         return print_status(reels.db())
     if args.pending:
         return cmd_frames(args)
-    print("== 1/3 Audio ==")
+    print(_("== 1/3 Audio =="))
     cmd_audio(args)
     if args.dry_run:
         return
-    print("\n== 2/3 Transcripcion ==")
+    print(_("\n== 2/3 Transcripcion =="))
     cmd_transcribe(args)
-    print("\n== 3/3 Fotogramas (reels sin voz) ==")
+    print(_("\n== 3/3 Fotogramas (reels sin voz) =="))
     cmd_frames(args)
 
 
@@ -566,7 +568,7 @@ def cmd_auto(args):
     stop_file.unlink(missing_ok=True)
     cats = args.categories or ["IA y negocio", "IA y desarrollo", None]
     blocks = 0
-    print(f"[auto] inicio {_now()} | categorias: {cats} | tanda de {args.limit}")
+    print(_("[auto] inicio {now} | categorias: {cats} | tanda de {limit}", now=_now(), cats=cats, limit=args.limit))
     while not stop_file.exists():
         con = reels.db()
         pending = None
@@ -579,14 +581,15 @@ def cmd_auto(args):
         wait_room = seconds_until_room(con, args.daily_cap)
         con.close()
         if pending is None:
-            print(f"[auto] {_now()} no queda nada debil por bajar. Fin.")
+            print(_("[auto] {now} no queda nada debil por bajar. Fin.", now=_now()))
             return
         if used >= args.daily_cap:
             w = wait_room
-            print(f"[auto] {_now()} tope de {args.daily_cap} intentos en 24 h alcanzado ({used}). Espero {w / 3600:.1f} h hasta que se libere sitio.")
+            print(_("[auto] {now} tope de {cap} intentos en 24 h alcanzado ({used}). Espero {h:.1f} h hasta que se libere sitio.",
+                  now=_now(), cap=args.daily_cap, used=used, h=w / 3600))
             SLEEP(w)
             continue
-        print(f"[auto] {_now()} tanda: {pending.category or 'otras categorias'} (usados en 24 h: {used})")
+        print(_("[auto] {now} tanda: {cat} (usados en 24 h: {used})", now=_now(), cat=pending.category or _("otras categorias"), used=used))
         res = cmd_audio(pending) or {}
         if not res.get("blocked"):
             cmd_transcribe(pending)
@@ -594,11 +597,11 @@ def cmd_auto(args):
         if res.get("blocked"):
             blocks += 1
             if blocks > args.max_blocks:
-                print(f"[auto] {_now()} {blocks} bloqueos seguidos: paro. Vuelve a lanzar `auto` otro dia.")
+                print(_("[auto] {now} {blocks} bloqueos seguidos: paro. Vuelve a lanzar `auto` otro dia.", now=_now(), blocks=blocks))
                 return
-            print(f"[auto] {_now()} bloqueo {blocks}/{args.max_blocks}: espero {args.block_wait} h.")
+            print(_("[auto] {now} bloqueo {blocks}/{max}: espero {h} h.", now=_now(), blocks=blocks, max=args.max_blocks, h=args.block_wait))
             SLEEP(args.block_wait * 3600)
         else:
             blocks = 0
             SLEEP(RNG.uniform(args.batch_pause_min, args.batch_pause_max))
-    print(f"[auto] {_now()} detenido por auto.stop")
+    print(_("[auto] {now} detenido por auto.stop", now=_now()))

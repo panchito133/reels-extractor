@@ -1,14 +1,14 @@
 ---
-description: Escribe las fichas de los reels pendientes (lote semiautomatico)
+description: Write the fichas for pending reels (semi-automatic batch)
 ---
 
-Prepara y procesa un lote de fichas de reels:
+Prepare and process a batch of reel fichas:
 
-1. Ejecuta `python reels.py lote --limit 15` (si el usuario pasa un numero o categoria, usalos: $ARGUMENTS).
-2. Lee `FICHAS.md` y `datos/lote/lote.md`.
-3. Para cada reel del lote, escribe su ficha; en los reels sin voz, lee las laminas con la herramienta de leer imagenes.
-4. Guarda las fichas en el `.jsonl` que indica el lote e importalas con `python reels.py fichas --import`.
-5. Busca en la web las herramientas sin info, escribe su `.jsonl` e importalo con `python reels.py tools --import`.
-6. Resume al usuario: cuantas fichas, que reels destacan (accion probar / valor 3), que herramientas quedaron sin enlace y cuantos reels siguen pendientes.
+1. Run `python reels.py lote --limit 15` (if the user passes a number or category, use them: $ARGUMENTS).
+2. Read `datos/lote/lote.md` and the fichas guide it names (`FICHAS.md` or `FICHAS.es.md`, depending on the active language).
+3. For each reel in the batch, write its ficha in the language the batch states; for reels without voice, read the frame sheets with the image-reading tool.
+4. Save the fichas in the `.jsonl` the batch points to and import them with `python reels.py fichas --import`.
+5. Look up on the web the tools without info, write their `.jsonl` and import it with `python reels.py tools --import`.
+6. Summarize for the user (in the user's language): how many fichas, which reels stand out (action try / value 3), which tools were left without a link and how many reels are still pending.
 
-No cambies codigo. No inventes datos ni enlaces.
+Do not change code. Do not invent data or links.

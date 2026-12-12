@@ -6,6 +6,8 @@ Convierte los reels de Instagram que guardaste (o te pasaron por un chat) en **f
 
 Todo funciona en tu propio PC. Sin claves de API ni nube: el audio se transcribe en local con `faster-whisper` y las fichas las escribe tu propia suscripción de Claude Code.
 
+> **Idioma:** la herramienta viene en inglés por defecto. Para interfaz, ayuda y fichas en español ejecuta `python reels.py lang es` (o define `REELS_LANG=es`). El idioma se guarda en `datos/idioma.txt`.
+
 ## Qué hace
 
 1. **Importa** tus reels guardados o los enlaces de un chat desde una exportación de datos de Instagram, un archivo JSON o un `links.txt`.
@@ -59,7 +61,7 @@ Crea un `.venv`, instala todo y ejecuta una comprobación de salud (`doctor`). A
 1. Pide la exportación de tus datos de Instagram (guardados y/o mensajes, en JSON). Paso a paso en [GUIA_EXPORT.md](GUIA_EXPORT.md) ([English](EXPORT_GUIDE.md)).
 2. `python reels.py import export.zip` (o prueba con datos falsos: `python reels.py import sample/`)
 3. `python reels.py auto`: baja el audio despacio y lo transcribe en local, esperando a que pasen los bloqueos y el tope diario.
-4. `python reels.py lote` y luego `/fichas` en Claude Code para escribir las fichas (ver [FICHAS.md](FICHAS.md)).
+4. `python reels.py lote` y luego `/fichas` en Claude Code para escribir las fichas (ver [FICHAS.es.md](FICHAS.es.md)).
 5. `python reels.py serve` y abre la interfaz en http://localhost:8765
 
 Un reel suelto: `python reels.py add <enlace-del-reel>`. Una tanda manual: `python reels.py tanda --limit 10`.

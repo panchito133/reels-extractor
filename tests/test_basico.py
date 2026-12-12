@@ -1,12 +1,15 @@
 """Tests sin red. Ejecutar:  python -m unittest discover -s tests -v"""
 import argparse
 import json
+import os
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+os.environ["REELS_LANG"] = "es"  # los tests comparan nombres de categoria de fabrica en espanol
+import i18n  # noqa: E402
 import reels  # noqa: E402
 
 # Texto con mojibake tal como lo escribe Instagram (UTF-8 leido como latin-1)
@@ -958,3 +961,51 @@ class TestAuto(TestAudio):
         self.assertIn(3 * 3600, self.sleeps)                      # espero 3 h tras el bloqueo
         left = self.con.execute("SELECT COUNT(*) FROM reels WHERE COALESCE(audio_status,'') IN ('','transient')").fetchone()[0]
         self.assertEqual(left, 0)                                  # al reintentar, todo se baja y termina
+
+
+class TestIdioma(unittest.TestCase):
+    def setUp(self):
+        self.prev = dict(i18n._cache)
+        self.env = os.environ.get("REELS_LANG")
+
+    def tearDown(self):
+        os.environ["REELS_LANG"] = self.env
+        i18n._cache.update(self.prev)
+
+    def use(self, code):
+        os.environ["REELS_LANG"] = code
+        i18n._cache.update(lang=None, cat=None)
+
+    def test_espanol_devuelve_la_clave_y_formatea(self):
+        self.use("es")
+        self.assertEqual(i18n._("Otros"), "Otros")
+        self.assertEqual(i18n._("Idioma no soportado: {c}. Opciones: {o}", c="xx", o="en"), "Idioma no soportado: xx. Opciones: en")
+
+    def test_ingles_traduce_y_cae_al_espanol_si_falta(self):
+        self.use("en")
+        self.assertEqual(i18n._("Otros"), "Other")
+        self.assertEqual(i18n._("texto que nadie tradujo"), "texto que nadie tradujo")
+
+    def test_idioma_invalido_cae_al_ingles(self):
+        self.use("fr")
+        with tempfile.TemporaryDirectory() as d:
+            old = i18n.HERE
+            i18n.HERE = Path(d)
+            try:
+                i18n._cache.update(lang=None, cat=None)
+                self.assertEqual(i18n.get_lang(), "en")
+            finally:
+                i18n.HERE = old
+
+    def test_categorias_de_fabrica_en_ingles(self):
+        self.use("en")
+        names = list(reels.default_categories())
+        self.assertIn("Food", names)
+        self.assertNotIn("Comida", names)
+
+    def test_alias_de_acciones_en_ingles(self):
+        self.assertEqual(set(reels.ACTION_ALIASES.values()), set(reels.ACTIONS))
+
+    def test_todo_texto_tiene_traduccion(self):
+        import check_i18n
+        self.assertEqual(check_i18n.main(), 0)

@@ -15,10 +15,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
+import i18n
 import reels
 import reels_lote
 import reels_media
 import reels_queue
+from i18n import _
 
 WEB = Path(__file__).parent / "web" / "index.html"
 PAGE_MAX = 100
@@ -105,7 +107,7 @@ def _where(p, con):
     elif view == "unseen":
         w.append("COALESCE(r.seen,0)=0")
     elif view == "review":
-        w.append("COALESCE(r.category_manual,'')='' AND (r.category='Otros' OR r.confidence<0.5)")
+        w.append("COALESCE(r.category_manual,'')='' AND (r.category=? OR r.confidence<0.5)"); args.append(reels.OTHER)
     return " AND ".join(w), args
 
 
@@ -169,7 +171,7 @@ def _tool(con, name):
 def update_tool(con, key, body):
     st = body.get("status", None)
     if st is not None and st not in reels.TOOL_STATUS:
-        raise BadRequest("estado invalido")
+        raise BadRequest(_("estado invalido"))
     name = str(body.get("name", ""))[:80]
     con.execute("INSERT OR IGNORE INTO herramientas (key, name) VALUES (?,?)", (key, name or key))
     if st is not None:
@@ -178,11 +180,11 @@ def update_tool(con, key, body):
         con.execute("UPDATE herramientas SET note=? WHERE key=?", (str(body["note"])[:500], key))
     if "category" in body:
         if body["category"] and body["category"] not in set(reels.load_categories()) | {reels.OTHER}:
-            raise BadRequest("categoria invalida")
+            raise BadRequest(_("categoria invalida"))
         con.execute("UPDATE herramientas SET category_manual=? WHERE key=?", (body["category"], key))
     if "project" in body:
         if body["project"] and body["project"] not in reels.PROJECTS:
-            raise BadRequest("proyecto invalido")
+            raise BadRequest(_("proyecto invalido"))
         con.execute("UPDATE herramientas SET project_manual=? WHERE key=?", (body["project"], key))
     con.commit()
     h = con.execute("SELECT * FROM herramientas WHERE key=?", (key,)).fetchone()
@@ -211,7 +213,7 @@ def skills(con):
             seen.add(k)
             t = tools.setdefault(k, {"name": name, "reels": []})
             t["reels"].append({"code": r["code"], "url": r["url"], "uploader": r["uploader"] or "",
-                               "category": r["category"] or "Otros", "project": r["project"] or "",
+                               "category": r["category"] or reels.OTHER, "project": r["project"] or "",
                                "what": (r["what"] or "")[:160]})
     out = []
     for k, t in tools.items():
@@ -242,19 +244,19 @@ def skills_markdown(con):
     ts = [t for t in skills(con)["tools"] if not t["base"] and (t["info"] or t["url"])]
     by = collections.defaultdict(list)
     for t in ts:
-        by[t["project"] or "Sin proyecto"].append(t)
-    out = [f"# Mis skills y herramientas ({datetime.now():%Y-%m-%d})", "",
-           f"{len(ts)} herramientas, cada una una vez, ordenadas por menciones en tus reels.", ""]
+        by[t["project"] or "Sin proyecto"].append(t)  # "Sin proyecto" = clave interna, se traduce al mostrar
+    out = ["# " + _("Mis skills y herramientas ({fecha})", fecha=f"{datetime.now():%Y-%m-%d}"), "",
+           _("{n} herramientas, cada una una vez, ordenadas por menciones en tus reels.", n=len(ts)), ""]
     for proj in sorted(by, key=lambda p: (p == "Sin proyecto", p)):
-        out += [f"## {proj} ({len(by[proj])})", ""]
+        out += ["## " + _("{proyecto} ({n})", proyecto=_("Sin proyecto") if proj == "Sin proyecto" else proj, n=len(by[proj])), ""]
         for t in sorted(by[proj], key=lambda t: (-t["count"], t["name"])):
             st = {"sirve": "✅ ", "instalado": "🛠 ", "no_sirve": "🚫 "}.get(t["status"], "")
             tags = []
             if t["stars"] >= 0:
                 tags.append(f"★ {t['stars']}")
             if t["pushed_at"]:
-                tags.append(f"ultimo commit {t['pushed_at'][:10]}")
-            tags.append(f"{t['count']} reel" + ("s" if t["count"] != 1 else ""))
+                tags.append(_("ultimo commit {fecha}", fecha=t["pushed_at"][:10]))
+            tags.append(_("{n} reel", n=t["count"]) if t["count"] == 1 else _("{n} reels", n=t["count"]))
             link = f"[{t['name']}]({t['url']})" if t["url"] else t["name"]
             out.append(f"- {st}**{link}** — {' · '.join(tags)}")
             if t["info"]:
@@ -303,13 +305,22 @@ def _item(con, r):
     return {
         "ficha": ficha, "code": code, "url": r["url"], "kind": r["kind"], "uploader": r["uploader"] or "",
         "caption": r["caption"] or "", "note": r["note"] or "", "hashtags": r["hashtags"] or "",
-        "saved_at": r["saved_at"] or "", "category": r["category"] or "Otros",
+        "saved_at": r["saved_at"] or "", "category": r["category"] or reels.OTHER,
         "manual": bool(r["category_manual"]), "confidence": r["confidence"] or 0,
         "favorite": bool(r["favorite"]), "seen": bool(r["seen"]), "user_note": r["user_note"] or "",
         "tags": [x[0] for x in con.execute("SELECT tag FROM tags WHERE code=? ORDER BY tag", (code,))],
         "apariciones": apar, "has_text": bool(r["caption"] or r["note"]),
         "transcript": r["transcript"] or "", "frames": _frames(code), "todo": r["todo"] or "", "thumb": _has_thumb(code),
     }
+
+
+def _queue_i18n(q):
+    """Estado de cada reel y mensaje del hilo en el idioma activo; 'state_key' conserva el valor interno."""
+    for it in q["items"]:
+        it["state_key"] = it["state"]
+        it["state"] = i18n._(it["state"])
+    q["worker"]["message"] = i18n._(q["worker"]["message"])
+    return q
 
 
 def related(con, code):
@@ -342,7 +353,7 @@ def meta(con):
         "chats": q("SELECT chat, COUNT(DISTINCT code) FROM sightings WHERE source='chat' AND chat!='' GROUP BY 1 ORDER BY 2 DESC LIMIT 60"),
         "sources": q("SELECT source, COUNT(DISTINCT code) FROM sightings WHERE source!='' GROUP BY 1 ORDER BY 2 DESC"),
         "tags": q("SELECT tag, COUNT(*) FROM tags GROUP BY 1 ORDER BY 2 DESC LIMIT 80"),
-        "review": con.execute("SELECT COUNT(*) FROM reels WHERE COALESCE(category_manual,'')='' AND (category='Otros' OR confidence<0.5)").fetchone()[0],
+        "review": con.execute("SELECT COUNT(*) FROM reels WHERE COALESCE(category_manual,'')='' AND (category=? OR confidence<0.5)", (reels.OTHER,)).fetchone()[0],
         "useful": con.execute("SELECT COUNT(*) FROM reels r WHERE " + USEFUL).fetchone()[0],
         "todo": con.execute("SELECT COUNT(*) FROM reels r WHERE " + TODO).fetchone()[0],
         "mine": con.execute("SELECT COUNT(*) FROM fichas WHERE project!='' AND action!='nada'").fetchone()[0],
@@ -361,11 +372,11 @@ class BadRequest(Exception):
 def update_reel(con, code, body):
     """Aplica los cambios permitidos de la interfaz a un reel y devuelve el reel actualizado."""
     if con.execute("SELECT 1 FROM reels WHERE code=?", (code,)).fetchone() is None:
-        raise BadRequest("reel inexistente")
+        raise BadRequest(_("reel inexistente"))
     if "category" in body:
         cat = body["category"]
         if cat and cat not in set(reels.load_categories()) | {reels.OTHER}:
-            raise BadRequest("categoria desconocida")
+            raise BadRequest(_("categoria desconocida"))
         con.execute("UPDATE reels SET category_manual=? WHERE code=?", (cat or "", code))
     for k in ("favorite", "seen"):
         if k in body:
@@ -374,28 +385,28 @@ def update_reel(con, code, body):
         con.execute("UPDATE reels SET user_note=? WHERE code=?", (str(body["user_note"])[:2000], code))
     if "tags" in body:
         if not isinstance(body["tags"], list) or len(body["tags"]) > 20:
-            raise BadRequest("etiquetas invalidas")
+            raise BadRequest(_("etiquetas invalidas"))
         tags = {re.sub(r"\s+", " ", str(t)).strip().lower()[:40] for t in body["tags"]} - {""}
         con.execute("DELETE FROM tags WHERE code=?", (code,))
         con.executemany("INSERT INTO tags (code, tag) VALUES (?,?)", [(code, t) for t in sorted(tags)])
     if "project" in body:
         if body["project"] and body["project"] not in reels.PROJECTS:
-            raise BadRequest("proyecto invalido")
+            raise BadRequest(_("proyecto invalido"))
         con.execute("UPDATE fichas SET project=? WHERE code=?", (body["project"], code))
     if "value" in body or "action" in body:
         if con.execute("SELECT 1 FROM fichas WHERE code=?", (code,)).fetchone() is None:
-            raise BadRequest("este reel no tiene ficha")
+            raise BadRequest(_("este reel no tiene ficha"))
         if "value" in body:
             if body["value"] not in (0, 1, 2, 3):
-                raise BadRequest("valor invalido")
+                raise BadRequest(_("valor invalido"))
             con.execute("UPDATE fichas SET value=? WHERE code=?", (int(body["value"]), code))
         if "action" in body:
             if body["action"] not in reels.ACTIONS:
-                raise BadRequest("accion invalida")
+                raise BadRequest(_("accion invalida"))
             con.execute("UPDATE fichas SET action=? WHERE code=?", (body["action"], code))
     if "todo" in body:
         if body["todo"] not in ("", "hecho", "descartado"):
-            raise BadRequest("estado invalido")
+            raise BadRequest(_("estado invalido"))
         con.execute("UPDATE reels SET todo=? WHERE code=?", (body["todo"], code))
     if "add_tag" in body:
         t = re.sub(r"\s+", " ", str(body["add_tag"])).strip().lower()[:40]
@@ -413,17 +424,17 @@ def bulk_update(con, body):
     codes = body.get("codes")
     ch = body.get("change")
     if not isinstance(codes, list) or not codes or len(codes) > 500 or not isinstance(ch, dict):
-        raise BadRequest("peticion invalida")
+        raise BadRequest(_("peticion invalida"))
     allowed = {"category", "project", "todo", "seen", "favorite", "add_tag", "action", "value"}
     if not ch or set(ch) - allowed:
-        raise BadRequest("cambio no permitido")
+        raise BadRequest(_("cambio no permitido"))
     n = 0
     for code in dict.fromkeys(str(c) for c in codes):
         try:
             update_reel(con, code, ch)
             n += 1
         except BadRequest as e:
-            if str(e) not in ("reel inexistente", "este reel no tiene ficha"):
+            if str(e) not in (_("reel inexistente"), _("este reel no tiene ficha")):
                 raise
     return {"changed": n}
 
@@ -452,17 +463,20 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if not self._host_ok():
-            return self._send(403, {"error": "host no permitido"})
+            return self._send(403, {"error": _("host no permitido")})
         u = urlparse(self.path)
         try:
             if u.path == "/":
-                return self._send(200, WEB.read_bytes(), "text/html; charset=utf-8")
+                html = WEB.read_text(encoding="utf-8").replace('<html lang="es">', f'<html lang="{i18n.get_lang()}">', 1)
+                return self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
+            if u.path == "/api/i18n":
+                return self._send(200, {"lang": i18n.get_lang(), "strings": i18n.catalog()})
             m = re.fullmatch(r"/thumbs/([\w-]+)\.jpg", u.path)
             if m:
                 f = reels_media.thumbs_dir() / f"{m.group(1)}.jpg"
                 if f.is_file():
                     return self._send(200, f.read_bytes(), "image/jpeg")
-                return self._send(404, {"error": "no existe"})
+                return self._send(404, {"error": _("no existe")})
             m = re.fullmatch(r"/api/related/([\w-]+)", u.path)
             if m:
                 con = reels.db()
@@ -475,13 +489,13 @@ class Handler(BaseHTTPRequestHandler):
                 f = reels_media.frames_dir() / m.group(1) / m.group(2)
                 if f.is_file():
                     return self._send(200, f.read_bytes(), "image/jpeg")
-                return self._send(404, {"error": "no existe"})
+                return self._send(404, {"error": _("no existe")})
             con = reels.db()
             try:
                 if u.path == "/api/meta":
                     return self._send(200, meta(con))
                 if u.path == "/api/queue":
-                    return self._send(200, reels_queue.queue_view(con))
+                    return self._send(200, _queue_i18n(reels_queue.queue_view(con)))
                 if u.path == "/api/skills.md":
                     return self._send(200, reels_md(con).encode("utf-8"), "text/markdown; charset=utf-8")
                 if u.path == "/api/skills":
@@ -493,21 +507,21 @@ class Handler(BaseHTTPRequestHandler):
                 con.close()
         except Exception as e:  # nunca tumbar el servidor por una peticion
             return self._send(500, {"error": str(e)})
-        self._send(404, {"error": "no existe"})
+        self._send(404, {"error": _("no existe")})
 
     def do_POST(self):
         if not self._host_ok():
-            return self._send(403, {"error": "host no permitido"})
+            return self._send(403, {"error": _("host no permitido")})
         origin = self.headers.get("Origin")
         port = self.server.server_address[1]
         if origin and origin not in (f"http://127.0.0.1:{port}", f"http://localhost:{port}"):
-            return self._send(403, {"error": "origen no permitido"})  # evita CSRF desde otras webs
+            return self._send(403, {"error": _("origen no permitido")})  # evita CSRF desde otras webs
         if "application/json" not in (self.headers.get("Content-Type") or ""):
-            return self._send(415, {"error": "se espera JSON"})
+            return self._send(415, {"error": _("se espera JSON")})
         try:
             n = int(self.headers.get("Content-Length") or 0)
             if n > MAX_BODY:
-                return self._send(413, {"error": "cuerpo demasiado grande"})
+                return self._send(413, {"error": _("cuerpo demasiado grande")})
             body = json.loads(self.rfile.read(n) or b"{}")
             u = urlparse(self.path)
             con = reels.db()
@@ -523,10 +537,10 @@ class Handler(BaseHTTPRequestHandler):
                 if u.path == "/api/add":
                     text = body.get("text", "")
                     if not isinstance(text, str) or len(text) > 20000:
-                        raise BadRequest("texto invalido")
+                        raise BadRequest(_("texto invalido"))
                     added = reels_queue.add_links(con, text)
                     if not added:
-                        raise BadRequest("no encontre ningun enlace de Instagram")
+                        raise BadRequest(_("no encontre ningun enlace de Instagram"))
                     for a in added:
                         fts_update(con, a["code"])
                     reels_queue.WORKER.kick()
@@ -534,7 +548,7 @@ class Handler(BaseHTTPRequestHandler):
                 if u.path == "/api/lote":
                     limit = body.get("limit", 15)
                     if not isinstance(limit, int) or not 1 <= limit <= 50:
-                        raise BadRequest("limite invalido (1-50)")
+                        raise BadRequest(_("limite invalido (1-50)"))
                     return self._send(200, reels_lote.build(con, limit))
                 if u.path == "/api/reclassify":
                     count, nb = reels.reclassify(con)
@@ -546,7 +560,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, {"error": str(e)})
         except Exception as e:
             return self._send(500, {"error": str(e)})
-        self._send(404, {"error": "no existe"})
+        self._send(404, {"error": _("no existe")})
 
 
 class LocalServer(ThreadingHTTPServer):
@@ -562,7 +576,7 @@ def make_server(port=8765):
             return LocalServer(("127.0.0.1", p), Handler)
         except OSError:
             continue
-    raise SystemExit(f"No hay puerto libre entre {port} y {port + 19}.")
+    raise SystemExit(_("No hay puerto libre entre {a} y {b}.", a=port, b=port + 19))
 
 
 def serve(port=8765, open_browser=True):
@@ -572,12 +586,12 @@ def serve(port=8765, open_browser=True):
     srv = make_server(port)
     reels_queue.WORKER.kick()  # retoma los reels anadidos a mano que quedaron a medias
     url = f"http://127.0.0.1:{srv.server_address[1]}/"
-    print(f"Reels Extractor abierto en {url}  (Ctrl+C para cerrar). Solo accesible desde este PC.")
+    print(_("Reels Extractor abierto en {url}  (Ctrl+C para cerrar). Solo accesible desde este PC.", url=url))
     if open_browser:
         threading.Timer(0.5, webbrowser.open, args=(url,)).start()
     try:
         srv.serve_forever()
     except KeyboardInterrupt:
-        print("\nCerrado.")
+        print(_("\nCerrado."))
     finally:
         srv.server_close()

@@ -1,0 +1,21 @@
+{
+"\nERROR: {texto}": "\nERROR: {texto}",
+"1/4 Comprobando Python y FFmpeg": "1/4 Checking Python and FFmpeg",
+"Hace falta Python 3.10 o superior (tienes {v}). Descargalo en https://www.python.org/downloads/": "Python 3.10 or higher is required (you have {v}). Download it at https://www.python.org/downloads/",
+"Python {v}: ok": "Python {v}: ok",
+"ffmpeg: ok": "ffmpeg: ok",
+"No encuentro FFmpeg. Instalalo y vuelve a ejecutar:\n  Windows:  winget install Gyan.FFmpeg   (luego abre una terminal nueva)\n  Mac:      brew install ffmpeg\n  Linux:    sudo apt install ffmpeg\nSi ya lo instalaste y sigue sin encontrarlo, cierra y vuelve a abrir la terminal (o el editor);\nsi aun asi falla, reinicia el PC: puede que el PATH apunte a una version antigua de FFmpeg.": "I cannot find FFmpeg. Install it and run this again:\n  Windows:  winget install Gyan.FFmpeg   (then open a new terminal)\n  Mac:      brew install ffmpeg\n  Linux:    sudo apt install ffmpeg\nIf you already installed it and it is still not found, close and reopen the terminal (or the editor);\nif it still fails, restart the PC: the PATH may point to an old FFmpeg version.",
+"2/4 Creando el entorno .venv": "2/4 Creating the .venv environment",
+"ya existe: ok": "already exists: ok",
+"No se pudo crear el entorno .venv.": "Could not create the .venv environment.",
+"creado": "created",
+"3/4 Instalando dependencias (puede tardar unos minutos)": "3/4 Installing dependencies (may take a few minutes)",
+"Fallo al instalar las dependencias (requirements.txt). Revisa los mensajes de arriba.": "Failed to install the dependencies (requirements.txt). Check the messages above.",
+"Fallo al instalar faster-whisper (la transcripcion). Revisa los mensajes de arriba.": "Failed to install faster-whisper (transcription). Check the messages above.",
+"dependencias instaladas": "dependencies installed",
+"4/4 Comprobacion final": "4/4 Final check",
+"\nListo. A partir de ahora ejecuta los comandos con el Python del entorno:\n\n  {py} reels.py import <tu_export_de_instagram>\n  {py} reels.py auto\n  {py} reels.py serve\n": "\nDone. From now on, run the commands with the environment's Python:\n\n  {py} reels.py import <your_instagram_export>\n  {py} reels.py auto\n  {py} reels.py serve\n",
+"Para cambiar a espanol: {py} reels.py lang es": "To switch to Spanish: {py} reels.py lang es",
+"Para cambiar a ingles: {py} reels.py lang en": "To switch to English: {py} reels.py lang en",
+"Guia para pedir tus guardados a Instagram: {f}": "Guide to request your saved posts from Instagram: {f}"
+}
