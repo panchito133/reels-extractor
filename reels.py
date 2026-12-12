@@ -1232,11 +1232,6 @@ def cmd_frames(args):
     reels_media.cmd_frames(args)
 
 
-def cmd_thumbs(args):
-    import reels_media
-    return reels_media.cmd_thumbs(args)
-
-
 def cmd_tanda(args):
     import reels_media
     reels_media.cmd_tanda(args)
@@ -1363,18 +1358,6 @@ Solo usa la libreria estandar de Python + yt-dlp (+ faster-whisper opcional).
     p.add_argument("--dry-run", action="store_true")
     p.add_argument("--pending", action="store_true", help=_("listar los fotogramas ya bajados que faltan por leer"))
     p.set_defaults(fn=cmd_frames)
-
-    p = sub.add_parser("thumbs", help=_("bajar la miniatura de cada reel (una peticion por reel, con pausas) para la galeria de la interfaz"))
-    p.add_argument("--limit", type=int, default=40)
-    p.add_argument("--category")
-    p.add_argument("--daily-cap", type=int, default=150)
-    p.add_argument("--sleep-min", type=float, default=8)
-    p.add_argument("--sleep-max", type=float, default=18)
-    p.add_argument("--batch", type=int, default=10)
-    p.add_argument("--batch-pause-min", type=float, default=120)
-    p.add_argument("--batch-pause-max", type=float, default=240)
-    p.add_argument("--dry-run", action="store_true")
-    p.set_defaults(fn=cmd_thumbs)
 
     p = sub.add_parser("add", help=_("anadir reels por enlace y procesarlos (audio -> transcripcion -> fotogramas)"))
     p.add_argument("links", nargs="*", help=_("enlaces de Instagram (reel/p/tv)"))

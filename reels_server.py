@@ -271,13 +271,6 @@ def reels_md(con):
     return skills_markdown(con)
 
 
-def _has_thumb(code):
-    try:
-        return (reels_media.thumbs_dir() / f"{code}.jpg").is_file()
-    except Exception:
-        return False
-
-
 def _frames(code):
     """Laminas de fotogramas guardadas de un reel (nombres de archivo), o []."""
     try:
@@ -312,7 +305,7 @@ def _item(con, r):
         "favorite": bool(r["favorite"]), "seen": bool(r["seen"]), "user_note": r["user_note"] or "",
         "tags": [x[0] for x in con.execute("SELECT tag FROM tags WHERE code=? ORDER BY tag", (code,))],
         "apariciones": apar, "has_text": bool(r["caption"] or r["note"]),
-        "transcript": r["transcript"] or "", "frames": _frames(code), "todo": r["todo"] or "", "thumb": _has_thumb(code),
+        "transcript": r["transcript"] or "", "frames": _frames(code), "todo": r["todo"] or "",
     }
 
 
@@ -476,12 +469,6 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(200, (WEB_DIR / name).read_bytes(), ctype)
             if u.path == "/api/i18n":
                 return self._send(200, {"lang": i18n.get_lang(), "strings": i18n.catalog()})
-            m = re.fullmatch(r"/thumbs/([\w-]+)\.jpg", u.path)
-            if m:
-                f = reels_media.thumbs_dir() / f"{m.group(1)}.jpg"
-                if f.is_file():
-                    return self._send(200, f.read_bytes(), "image/jpeg")
-                return self._send(404, {"error": _("no existe")})
             m = re.fullmatch(r"/api/related/([\w-]+)", u.path)
             if m:
                 con = reels.db()

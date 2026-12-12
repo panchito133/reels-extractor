@@ -349,35 +349,10 @@ function renderSkills() {
   renderSide(); renderActive();
 }
 
-// ---- lista de reels (tarjetas / lista / galeria)
+// ---- lista de reels (tarjetas / lista)
 const isList = () => S.layout === 'list' && window.innerWidth >= 1000;
-const isGrid = () => S.layout === 'grid';
-const PFX = () => isList() ? 'r-' : isGrid() ? 't-' : 'c-';
-const mk = (it, i) => isList() ? row(it, i) : isGrid() ? tile(it, i) : card(it, i);
-function tile(it, idx) {
-  const f = it.ficha, fin = it.todo;
-  const im = el('div', {className:'im'}, it.thumb ? el('img', {src:'/thumbs/' + it.code + '.jpg', loading:'lazy', alt:''}) : el('div', {className:'ph', textContent:titleOf(it)}));
-  const t = el('div', {className:'tile' + (fin ? ' fin' : ''), id:'t-' + it.code, title:titleOf(it)}, im,
-    el('div', {className:'ov'}, ...(f ? [el('span', {className:'st', textContent:'★'.repeat(f.value) + '☆'.repeat(3 - f.value)}),
-      el('span', {className:'act a-' + f.action, textContent:(ACT_SEL[f.action] || f.action)})] : [])),
-    el('input', {type:'checkbox', className:'chk', checked:S.checked.has(it.code), title:_('seleccionar (con Mayus eliges un rango)'),
-      onclick:e => { e.stopPropagation(); toggleCheck(idx, e); }}),
-    el('div', {className:'tt', textContent:(it.favorite ? '⭐ ' : '') + (fin === 'hecho' ? '✓ ' : fin === 'descartado' ? '✕ ' : '') + titleOf(it)}));
-  t.dataset.code = it.code;
-  t.onclick = () => { select(idx, false); openModal(idx); };
-  return t;
-}
-function openModal(i) {
-  const it = S.items[i]; if (!it) return;
-  S.modal = i;
-  $('#mbox').replaceChildren(
-    el('div', {className:'mnav'}, el('button', {textContent:_('← anterior (k)'), onclick:() => stepModal(-1)}), el('span', {textContent:_('{i} / {n}  ·  Esc cierra', {i:i + 1, n:S.items.length})}),
-      el('button', {textContent:_('siguiente (j) →'), onclick:() => stepModal(1)})),
-    card(it, i, {open:true}));
-  $('#modal').classList.add('on');
-}
-function closeModal() { S.modal = -1; $('#modal').classList.remove('on'); $('#mbox').replaceChildren(); }
-function stepModal(d) { const j = nextVisible(S.sel, d); if (j !== S.sel) { select(j, true); openModal(j); } }
+const PFX = () => isList() ? 'r-' : 'c-';
+const mk = (it, i) => isList() ? row(it, i) : card(it, i);
 const grpOf = it => it.group === undefined ? '' : it.group;
 function nextVisible(from, d) {
   let j = from + d;
@@ -405,7 +380,6 @@ function row(it, idx) {
 }
 function render() {
   document.body.classList.toggle('lay-list', isList());
-  document.body.classList.toggle('lay-grid', isGrid());
   setLayoutBtn();
   const list = $('#list');
   renderBanner();
@@ -437,7 +411,6 @@ function render() {
   more.replaceChildren(...(rest > 0 ? [el('button', {textContent:_('Cargar {n} mas (quedan {rest})', {n:Math.min(rest, SIZE), rest}), onclick:() => { S.page++; load(true); }})]
                                     : [document.createTextNode(_('{n} reels', {n:S.total}))]));
   if (isList() && (S.sel < 0 || S.sel >= S.items.length)) S.sel = 0;
-  if (S.modal >= 0 && S.modal < S.items.length) openModal(S.modal); else closeModal();
   select(S.sel, false);
   renderBulk();
 }
@@ -531,7 +504,6 @@ function card(it, idx, opts = {}) {
   const c = el('div', {className:'card' + (it.todo ? ' fin' : ''), id:(tri ? 'x-' : 'c-') + it.code});
   if (!tri) c.onclick = () => select(idx, false);
   c.dataset.code = it.code;
-  const thumbImg = it.thumb ? el('img', {className:'cthumb', src:'/thumbs/' + it.code + '.jpg', loading:'lazy', alt:''}) : null;
   const head = el('div', {className:'head'},
     ...(tri ? [] : [el('input', {type:'checkbox', className:'chk', checked:S.checked.has(it.code), title:_('seleccionar (con Mayus eliges un rango)'),
       onclick:e => { e.stopPropagation(); toggleCheck(idx, e); }})]),
@@ -567,7 +539,7 @@ function card(it, idx, opts = {}) {
             el('span', {className:'st', style:'color:var(--star)', textContent:'★'.repeat(x.value) + '☆'.repeat(3 - x.value)}),
             el('span', {className:'t', title:x.what, textContent:x.what}),
             el('span', {className:'mini', textContent:x.category + ' · ' + _('{n} en comun', {n:x.shared})}),
-            el('button', {className:'mini', textContent:_('ver aqui'), onclick:e => { e.stopPropagation(); T.active && closeTriage(true); closeModal(); S.q = x.code; $('#q').value = x.code; S.view = 'all'; S.page = 0; window.scrollTo({top:0}); refresh(); }}),
+            el('button', {className:'mini', textContent:_('ver aqui'), onclick:e => { e.stopPropagation(); T.active && closeTriage(true); S.q = x.code; $('#q').value = x.code; S.view = 'all'; S.page = 0; window.scrollTo({top:0}); refresh(); }}),
             el('a', {href:x.url, target:'_blank', rel:'noopener', textContent:'↗'}))));
         }).catch(() => {}); }
       if (hasFr) extra.append(el('h4', {textContent:_('Fotogramas (texto en pantalla)')}), ...it.frames.map(n => el('img', {loading:'lazy', src:'/frames/' + it.code + '/' + n, alt:_('fotogramas de {code}', {code:it.code})})));
@@ -611,7 +583,6 @@ function card(it, idx, opts = {}) {
       onclick:() => { T.active && closeTriage(true); S.tag = t; S.page = 0; refresh(); }, ondblclick:() => save(it, {tags:it.tags.filter(x => x !== t)})}))), fr);
   const ap = el('div', {className:'ap'}, ...it.apariciones.map(a =>
     el('span', {textContent:({coleccion:'📁 ', chat:'💬 ', guardados:'🔖 '}[a.kind] || '') + a.label})));
-  if (thumbImg) c.append(thumbImg);
   c.append(head);
   if (fich) c.append(fich);
   if (snip) c.append(snip);
@@ -672,12 +643,11 @@ async function save(it, change) {
       const old = $('#' + PFX() + it.code); if (old) old.replaceWith(mk(upd, i));
     }
     if (i === S.sel) select(i, false);
-    if (S.modal === i) openModal(i);
     loadMeta();
   } catch (e) { toast(_('No se pudo guardar: {e}', {e:e.message})); }
 }
 function select(i, scroll = true) {
-  document.querySelectorAll('.card.sel,.rowi.sel,.tile.sel').forEach(c => c.classList.remove('sel'));
+  document.querySelectorAll('.card.sel,.rowi.sel').forEach(c => c.classList.remove('sel'));
   if (i < 0 || i >= S.items.length) { S.sel = -1; if (isList()) $('#detail').replaceChildren(); return; }
   S.sel = i;
   const it = S.items[i];
@@ -688,7 +658,7 @@ function select(i, scroll = true) {
     d.replaceChildren(card(it, i, {open:true}));
   } else {
     const c = $('#' + PFX() + it.code);
-    if (c) { c.classList.add('sel'); if (scroll) c.scrollIntoView({block:isGrid() ? 'nearest' : 'center', behavior:'smooth'}); }
+    if (c) { c.classList.add('sel'); if (scroll) c.scrollIntoView({block:'center', behavior:'smooth'}); }
   }
 }
 
@@ -709,7 +679,7 @@ async function openTriage() {
   hideToast();
   if (!items.length) { toast(_('No hay nada que triar con estos filtros.')); return; }
   Object.assign(T, {active:true, items, i:0, undo:[], n:{hecho:0, descartado:0, saltado:0}, busy:false});
-  closeModal(); closePop();
+  closePop();
   document.body.style.overflow = 'hidden';
   $('#triage').classList.add('on');
   renderTriage();
@@ -801,7 +771,6 @@ document.addEventListener('keydown', e => {
     if (POP) { closePop(); return; }
     document.activeElement.blur();
     if (T.active) { closeTriage(); return; }
-    if (S.modal >= 0) closeModal();
     return;
   }
   if (typing || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -811,9 +780,8 @@ document.addEventListener('keydown', e => {
   const it = S.items[S.sel];
   if (e.key === '/') { e.preventDefault(); $('#q').focus(); }
   else if (e.key === 't') openTriage();
-  else if (e.key === 'j') { const j = nextVisible(S.sel, 1); select(j); if (S.modal >= 0) openModal(j); }
-  else if (e.key === 'k') { const j = nextVisible(S.sel, -1); select(j); if (S.modal >= 0) openModal(j); }
-  else if (e.key === 'Enter' && it && isGrid()) openModal(S.sel);
+  else if (e.key === 'j') { const j = nextVisible(S.sel, 1); select(j); }
+  else if (e.key === 'k') { const j = nextVisible(S.sel, -1); select(j); }
   else if (e.key === 'f' && it) save(it, {favorite:!it.favorite});
   else if (e.key === 'v' && it) save(it, {seen:!it.seen});
   else if ((e.key === 'd' || e.key === 'h') && it && it.ficha) save(it, {todo:it.todo === 'hecho' ? '' : 'hecho'});
@@ -829,8 +797,7 @@ $('#group').onchange = e => { S.group = e.target.value; S.collapsed.clear(); S.p
 window.addEventListener('scroll', () => { $('#totop').style.display = window.scrollY > 600 ? '' : 'none'; });
 $('#totop').onclick = () => window.scrollTo({top:0, behavior:'smooth'});
 function setLayoutBtn() { document.querySelectorAll('#laygroup button').forEach(b => b.classList.toggle('on', b.dataset.lay === S.layout)); }
-document.querySelectorAll('#laygroup button').forEach(b => b.onclick = () => { S.layout = b.dataset.lay; S.modal = -1; setLayoutBtn(); saveState(); S.sel = -1; render(); });
-$('#modal').onclick = e => { if (e.target.id === 'modal') closeModal(); };
+document.querySelectorAll('#laygroup button').forEach(b => b.onclick = () => { S.layout = b.dataset.lay; setLayoutBtn(); saveState(); S.sel = -1; render(); });
 $('#filtbtn').onclick = () => { const o = $('#morefilters').classList.toggle('open'); $('#filtbtn').classList.toggle('on', o); S.filtOpen = o; fixHead(); };
 $('#addbtn2').onclick = () => { const d = $('#addwrap'); d.open = !d.open; $('#addbtn2').classList.toggle('on', d.open); fixHead(); };
 function fixHead() { document.documentElement.style.setProperty('--hh', $('header').offsetHeight + 'px'); }

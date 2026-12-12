@@ -88,7 +88,6 @@
  "reels SIN voz: bajar el video (calidad minima) y sacar fotogramas para leer el texto en pantalla": "reels WITHOUT speech: download the video (lowest quality) and extract frames to read the on-screen text",
  "fotogramas por reel, repartidos por todo el video (defecto 12 = 2 laminas)": "frames per reel, spread across the whole video (default 12 = 2 sheets)",
  "listar los fotogramas ya bajados que faltan por leer": "list the already downloaded frames that still need reading",
- "bajar la miniatura de cada reel (una peticion por reel, con pausas) para la galeria de la interfaz": "download each reel's thumbnail (one request per reel, with pauses) for the interface gallery",
  "anadir reels por enlace y procesarlos (audio -> transcripcion -> fotogramas)": "add reels by link and process them (audio -> transcript -> frames)",
  "enlaces de Instagram (reel/p/tv)": "Instagram links (reel/p/tv)",
  "archivo de texto con enlaces": "text file with links",
