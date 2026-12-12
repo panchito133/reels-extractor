@@ -715,6 +715,49 @@ class TestAudio(unittest.TestCase):
         self.assertEqual(self.status(order[1]), "")        # sigue pendiente: se podra reintentar
         self.assertEqual(self.status(order[0]), "ok")
 
+    def _ya_fallo(self, code):
+        self.con.execute("UPDATE reels SET audio_tries=1 WHERE code=?", (code,))
+        self.con.commit()
+
+    def test_reel_que_ya_fallo_va_al_final_de_la_cola(self):
+        order = [r[0] for r in self.con.execute("SELECT code FROM reels ORDER BY length(caption), saved_at")]
+        self._ya_fallo(order[0])
+        self.rm.cmd_audio(self.args(limit=3))
+        self.assertNotIn(order[0], self.calls)             # los nuevos primero
+        self.assertEqual(self.calls, order[1:4])
+
+    def test_reel_que_vuelve_a_fallar_se_salta_sin_frenar_la_cola(self):
+        order = [r[0] for r in self.con.execute("SELECT code FROM reels ORDER BY length(caption), saved_at")]
+        bad = order[0]
+        self._ya_fallo(bad)
+        self.script[bad] = (1, "ERROR: Instagram sent an empty media response. Check if this post is accessible")
+        n = len(order)
+        res = self.rm.cmd_audio(self.args(limit=0))
+        self.assertFalse(res["blocked"])                   # no es un bloqueo general
+        self.assertEqual(res["skipped"], 1)
+        self.assertEqual(self.calls[-1], bad)              # se probo el ultimo
+        self.assertEqual(len(self.calls), n)
+        self.assertEqual(self.status(bad), "")             # sigue pendiente (hasta 3 intentos)
+        self.assertEqual(self.con.execute("SELECT audio_tries FROM reels WHERE code=?", (bad,)).fetchone()[0], 2)
+
+    def test_dos_fallos_seguidos_si_son_bloqueo(self):
+        order = [r[0] for r in self.con.execute("SELECT code FROM reels ORDER BY length(caption), saved_at")]
+        for c in order[:2]:
+            self._ya_fallo(c)
+        for c in order:                                    # Instagram bloquea todo
+            self.script[c] = (1, "HTTP Error 429: Too Many Requests")
+        self.calls.clear()
+        res = self.rm.cmd_audio(self.args(limit=0))
+        self.assertTrue(res["blocked"])
+        self.assertEqual(len(self.calls), 1)               # un reel nuevo que bloquea: para en seco
+
+        self.calls.clear()
+        self.con.execute("UPDATE reels SET audio_tries=1")
+        self.con.commit()
+        res = self.rm.cmd_audio(self.args(limit=0))
+        self.assertTrue(res["blocked"])
+        self.assertEqual(len(self.calls), 2)               # salta uno, el segundo tambien falla: para
+
     def test_reel_borrado_no_se_reintenta(self):
         order = [r[0] for r in self.con.execute("SELECT code FROM reels ORDER BY length(caption), saved_at")]
         self.script[order[0]] = (1, "ERROR: Video unavailable")

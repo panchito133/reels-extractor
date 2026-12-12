@@ -101,8 +101,9 @@ def _candidates(con, args):
         rows = [r for r in rows if r["category"] == args.category]
     if args.weak:
         rows = [r for r in rows if is_weak(r)]
-    # primero los que mas lo necesitan: sin texto > gancho > corto; y los mas recientes
-    rows.sort(key=lambda r: (len(body_text(r)), r["saved_at"] or ""))
+    # los que ya fallaron, al final (si un reel concreto no se deja bajar, no frena la cola);
+    # despues, los que mas lo necesitan: sin texto > gancho > corto; y los mas recientes
+    rows.sort(key=lambda r: ((r["audio_tries"] or 0) > 0, len(body_text(r)), r["saved_at"] or ""))
     return rows[:args.limit] if args.limit else rows
 
 
@@ -158,6 +159,7 @@ def cmd_audio(args):
     stats = {"ok": 0, "dead": 0, "not_video": 0, "transient": 0}
     consecutive = 0
     blocked = False
+    last_blocked = False  # el reel anterior de esta tanda tambien dio "bloqueo"
     for i, r in enumerate(rows, 1):
         print(f"[{i}/{len(rows)}] {r['code']} ", end="", flush=True)
         p = run_ytdlp(r["url"], str(out / f"{r['code']}.%(ext)s"))
@@ -177,7 +179,13 @@ def cmd_audio(args):
         con.execute("UPDATE reels SET audio_status=?, audio_error=?, audio_tries=COALESCE(audio_tries,0)+1, audio_last=? WHERE code=?",
                     (status if status != "blocked" else "", err, _now(), r["code"]))
         con.commit()
-        if status == "blocked":
+        if status == "blocked" and (r["audio_tries"] or 0) > 0 and not last_blocked:
+            # ya fallo antes con este mismo reel: lo mas probable es que ESE reel pida login (privado o
+            # restringido), no que Instagram te limite. Se salta; si el siguiente tambien falla, se para.
+            last_blocked = True
+            stats["skipped"] = stats.get("skipped", 0) + 1
+            print("-> falla otra vez (este reel pide login?): lo salto y pruebo el siguiente")
+        elif status == "blocked":
             blocked = True
             print("-> BLOQUEO")
             print("\nINSTAGRAM HA PEDIDO LOGIN O TE LIMITA. Paro aqui para no empeorarlo.\n"
@@ -185,7 +193,11 @@ def cmd_audio(args):
                   "  Que hacer: no insistas hoy. Espera unas horas (o cambia de red: datos del movil) y vuelve a lanzar\n"
                   "  el mismo comando; lo ya bajado no se repite. No uses tu cuenta ni VPN para saltarlo.")
             break
-        if status == "no_speech":
+        else:
+            last_blocked = False
+        if status == "blocked":
+            pass  # reel saltado (ya contado arriba)
+        elif status == "no_speech":
             print("-> no_speech")
         elif status == "ok":
             stats["ok"] += 1
